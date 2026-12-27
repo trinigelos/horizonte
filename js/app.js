@@ -393,12 +393,12 @@ const HUES = { super: 1, salidas: 2, transporte: 3, compras: 4, salud: 5, casa: 
 function wheel(outs) {
   const parts = Object.keys(L.CATS).map(id => ({ id, sum: total(outs.filter(m => catOf(m) === id)) })).filter(p => p.sum > 0).sort((a, b) => b.sum - a.sum), all = parts.reduce((s, p) => s + p.sum, 0);
   if (!all) return '';
-  const eur = p => money(cents(p.sum)), hue = p => `style="--c:var(--h${HUES[p.id] || 0})"`, on = parts.find(p => p.id === UI.slice), gap = parts.length > 1 ? 0.7 : 0;
+  const eur = p => money(cents(p.sum)), pct = p => { const n = p.sum / all * 100; return n < 1 ? 'menos de 1 %' : `${Math.round(n)} %`; }, hue = p => `style="--c:var(--h${HUES[p.id] || 0})"`, on = parts.find(p => p.id === UI.slice), gap = parts.length > 1 ? 0.7 : 0;
   let at = 0;
   // los tramos van en el orden de los colores, para que dos parecidos no queden pegados; la lista va de mayor a menor
-  const arcs = [...parts].sort((a, b) => (HUES[a.id] || 9) - (HUES[b.id] || 9)).map(p => { const len = p.sum / all * 100, a = `<circle r="15.9155" cx="21" cy="21" pathLength="100" ${hue(p)} class="${on && on !== p ? 'dim' : ''}" stroke-dasharray="${Math.max(0.3, len - gap).toFixed(2)} 100" stroke-dashoffset="${(-at).toFixed(2)}" ${act('slice', { id: p.id })}><title>${esc(`${L.CATS[p.id].name}: ${eur(p)}`)}</title></circle>`; at += len; return a; }).join('');
+  const arcs = [...parts].sort((a, b) => (HUES[a.id] || 9) - (HUES[b.id] || 9)).map(p => { const len = p.sum / all * 100, a = `<circle r="15.9155" cx="21" cy="21" pathLength="100" ${hue(p)} class="${on && on !== p ? 'dim' : ''}" stroke-dasharray="${Math.max(0.3, len - gap).toFixed(2)} 100" stroke-dashoffset="${(-at).toFixed(2)}" ${act('slice', { id: p.id })}><title>${esc(`${L.CATS[p.id].name}: ${pct(p)}, ${eur(p)}`)}</title></circle>`; at += len; return a; }).join('');
   return `<section><h2>En qué se va la plata</h2><p class="mute">Tocá un grupo para ver abajo sus egresos.</p><div class="wheel"><div class="wheel-c"><svg viewBox="0 0 42 42" aria-hidden="true">${arcs}</svg><p>${on ? `<span>${L.CATS[on.id].name}</span><b class="amt">${eur(on)}</b>` : `<span>Salió</span><b class="amt">${money(cents(all))}</b>`}</p></div>
-    <ul>${parts.map(p => `<li><button ${act('slice', { id: p.id })} aria-pressed="${on === p}"><i ${hue(p)}></i><span>${L.CATS[p.id].name}</span><b>${eur(p)}</b></button></li>`).join('')}</ul></div></section>`;
+    <ul>${parts.map(p => `<li><button ${act('slice', { id: p.id })} aria-pressed="${on === p}"><i ${hue(p)}></i><span>${L.CATS[p.id].name}</span><b>${pct(p)}</b></button></li>`).join('')}</ul></div></section>`;
 }
 function vMoney() {
   const ms = periodMoves(), ins = ms.filter(m => sideOf(m) === 'in'), outs = ms.filter(m => sideOf(m) === 'out'), owns = ms.filter(isOwn), inn = total(ins), out = total(outs), yearly = UI.month.length === 4;
