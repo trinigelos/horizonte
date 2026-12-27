@@ -50,6 +50,9 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0}details ol{padding-
 .step{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.step>span{font-weight:600;min-width:150px;text-align:center}.step .link{margin-left:8px}
 .empty{background:var(--soft);border-radius:16px;padding:20px;color:var(--ink2);display:grid;gap:14px;justify-items:start}.empty .btn{color:var(--ink)}
 
+.scope,.scope-i{display:inline-flex;align-items:center;gap:6px;color:var(--ink2);font:500 14px/1.2 var(--fb);white-space:nowrap}.scope .i,.scope-i .i{width:17px;height:17px}.scope-i{vertical-align:-3px;margin-left:4px}.scope-i+.star{margin-left:8px}
+.vh-t{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}.nav .scope-i{margin-left:auto;opacity:.8}
+
 /* hoy */
 .hero{margin:0 -34px;padding:34px 34px 0;overflow:hidden}
 .hero-t{max-width:1112px;margin:0 auto}.hero-d{font-weight:500}.hero h1{font-size:clamp(34px,5vw,54px);margin:4px 0 8px}.hero-l{font-size:18px;max-width:52ch}
@@ -73,10 +76,13 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0}details ol{padding-
 .moods{margin-bottom:10px;gap:6px}.moods button{padding:8px 11px;font-size:15px}
 .plain li+li{border-top:1px solid var(--line)}.row{width:100%;min-height:50px;padding:9px 0;display:flex;align-items:center;justify-content:space-between;gap:16px}.row span{min-width:0;overflow-wrap:anywhere}.row small{display:block;color:var(--ink2)}.row b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.row:hover span{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 
+.notice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:color-mix(in srgb,var(--sun) 22%,var(--card));border-radius:16px;padding:14px 18px;margin-bottom:28px}.notice p{flex:1 1 280px}
+.code{font-family:ui-monospace,Consolas,monospace!important;letter-spacing:.04em}
+
 /* agenda */
 .week{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px;margin-bottom:34px}
 .week .day{margin:0;border-top:2px solid var(--line);padding-top:6px;min-height:120px}.day.now{border-color:var(--sun)}.day.past h2{color:var(--ink2)}.day h2 span{font-weight:500}
-.special{display:block;width:100%;background:color-mix(in srgb,var(--sun) 24%,var(--card));border-radius:12px;padding:9px 14px;margin-bottom:6px;font-weight:600}
+.special{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:color-mix(in srgb,var(--sun) 24%,var(--card));border-radius:12px;padding:9px 14px;margin-bottom:6px;font-weight:600}
 
 /* hábitos, metas y plata */
 .hab{background:var(--card);border-radius:18px;padding:14px 18px}.hab-h,.hab-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,44px);align-items:center;gap:4px}
@@ -112,7 +118,7 @@ legend{font-weight:600;margin-bottom:8px}.days{display:flex;gap:6px}.days label,
 
 @media(max-width:860px){
   .app{display:block}.nav{position:fixed;z-index:10;inset:auto 0 0;height:auto;flex-direction:row;justify-content:space-around;gap:0;padding:5px 6px calc(5px + env(safe-area-inset-bottom));background:var(--card);border:0;border-top:1px solid var(--line)}
-  .brand,.nav .wide{display:none}.nav button,.nav .narrow{display:grid;justify-items:center;gap:2px;flex:1;min-height:52px;align-content:center;padding:0;font-size:13px}.nav [aria-current]{background:none}.nav [aria-current] .i{color:var(--bar);stroke-width:2.4}
+  .brand,.nav .wide,.nav .scope-i{display:none}.nav button,.nav .narrow{display:grid;justify-items:center;gap:2px;flex:1;min-height:52px;align-content:center;padding:0;font-size:13px}.nav [aria-current]{background:none}.nav [aria-current] .i{color:var(--bar);stroke-width:2.4}
   .view{padding:22px 16px calc(96px + env(safe-area-inset-bottom))}.hero{margin:0 -16px;padding:calc(24px + env(safe-area-inset-top)) 18px 0}.arc{height:128px}.hero-l{font-size:17px}
   .cols{grid-template-columns:minmax(0,1fr)}.vh{margin-bottom:18px}.toast{bottom:calc(76px + env(safe-area-inset-bottom))}
   .capture .btn{padding-inline:16px}.capture input{padding-inline:14px!important;font-size:16px!important}

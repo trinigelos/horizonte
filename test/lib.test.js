@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -65,6 +65,13 @@ test('lo privado nunca entra en la parte compartida', () => {
   const j = join(part(d, 'priv'), casa);
   assert.equal(JSON.stringify(part(j, 'casa')), JSON.stringify(casa)); assert.equal(JSON.stringify(part(j, 'priv')), JSON.stringify(part(d, 'priv')));
   assert.equal(p('mañana regalo sorpresa privado').priv, true); assert.equal(p('mañana regalo sorpresa privado').title, 'Regalo sorpresa');
+});
+test('código de recuperación', () => {
+  const code = makeCode(Uint8Array.from({ length: 24 }, (_, i) => i * 11));
+  assert.match(code, /^([A-Z0-9]{4}-){5}[A-Z0-9]{4}$/);
+  assert.equal(cleanCode(' ' + code.toLowerCase().replace(/-/g, ' ')), cleanCode(code));
+  assert.equal(merge({ rec: 'a' }, {}).rec, 'a'); assert.equal(merge({ rec: 'a' }, { rec: 'b' }).rec, 'b');
+  assert.equal(part({ rec: 'a' }, 'casa').rec, undefined); assert.equal(join(part({ rec: 'a' }, 'priv'), {}).rec, 'a');
 });
 test('limpiezas de la casa', () => {
   const w = { freq: 'weekly', day: 4 }; // jueves

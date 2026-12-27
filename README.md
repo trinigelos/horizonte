@@ -10,7 +10,7 @@ En la rama `datos` de este repo, siempre cifrados (AES-GCM):
 - `casa.enc.json`: lo compartido (calendario, fechas, casa, súper y comidas).
 - `persona-*.enc.json`: la parte privada de cada persona, cifrada con su contraseña (PBKDF2).
 
-Si se olvida una contraseña, esa parte privada no se puede recuperar. Desde Ajustes se puede descargar una copia.
+Si se olvida una contraseña, se puede elegir otra con el código de recuperación (Ajustes). Sin contraseña ni código, esa parte no se puede abrir. Desde Ajustes se puede descargar una copia.
 Quien tenga permiso de escritura en el repo puede cambiar el código de la app: solo hay que dárselo a alguien de confianza.
 
 ## Desarrollo

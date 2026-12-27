@@ -37,6 +37,8 @@ const ICONS = {
   repeat: '<path d="M4 11a7 7 0 0 1 12-4l3 3M19 5v5h-5M20 13a7 7 0 0 1-12 4l-3-3M5 19v-5h5"/>',
   star: '<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', left: '<path d="m14.500 5-7 7 7 7"/>', right: '<path d="m9.500 5 7 7-7 7"/>',
+  lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
+  people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -109,7 +111,7 @@ const EXTRA = ['habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
 const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin sincronizar', local: 'Solo en este dispositivo' }[S.state]);
 function renderNav() {
   $('#nav').innerHTML = `<div class="brand">Horizonte</div>
-    ${Object.entries(VIEWS).map(([k, n]) => `<button ${act('go', { to: k })} class="${EXTRA.includes(k) ? 'wide' : ''}" ${UI.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${n}</span></button>`).join('')}
+    ${Object.entries(VIEWS).map(([k, n]) => `<button ${act('go', { to: k })} class="${EXTRA.includes(k) ? 'wide' : ''}" ${UI.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${n}</span>${PRIVATE.includes(k) ? scopeIcon(true) : COMMON.includes(k) ? scopeIcon(false) : ''}</button>`).join('')}
     <button ${act('more')} class="narrow" ${EXTRA.includes(UI.view) ? 'aria-current="page"' : ''}>${icon('mas')}<span>Más</span></button>
     <button ${act('sync')} class="sync wide" data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`;
 }
@@ -130,15 +132,20 @@ function go(v) { UI.view = v; closeSheet(); render(true); scrollTo(0, 0); }
 /* ---------- piezas ---------- */
 function taskRow(t, { date = true } = {}) {
   const late = !t.done && t.date && t.date < today();
-  const meta = [t.time, date && t.date ? relDate(t.date) : '', t.priv ? 'privada' : together() ? esc(t.who ? (t.who === S.data.me ? '' : personName(t.who)) : 'los dos') : ''].filter(Boolean).join(', ');
+  const meta = [t.time, date && t.date ? relDate(t.date) : '', t.priv ? 'solo vos' : together() ? esc(t.who ? (t.who === S.data.me ? '' : personName(t.who)) : 'los dos') : ''].filter(Boolean).join(', ');
   return `<li class="task ${t.done ? 'done' : ''} ${UI.pick === t.id && UI.view === 'hoy' ? 'picked' : ''}">
     <button class="tick" ${act('tick', { id: t.id })} aria-pressed="${!!t.done}" aria-label="${t.done ? 'Desmarcar' : 'Marcar como hecha'}: ${esc(t.title)}">${icon('check')}</button>
     <button class="task-b" ${act('task', { id: t.id })}><span class="t">${esc(t.title)}</span>
       ${meta || t.repeat ? `<span class="m ${late ? 'late' : ''}">${late ? 'Atrasada, ' : ''}${meta}${t.repeat ? icon('repeat') : ''}</span>` : ''}</button>
+    ${UI.view === 'casa' && !t.priv ? '' : scopeIcon(t.priv)}
     ${t.star ? `<span class="star" title="Importante">${icon('star')}<span class="sr">Importante</span></span>` : ''}</li>`;
 }
 const empty = (text, a = '', label = '') => `<div class="empty"><p>${text}</p>${a ? `<button class="btn" ${a}>${label}</button>` : ''}</div>`;
-const head = (title, extra = '') => `<header class="vh"><h1>${title}</h1>${extra}</header>`;
+/* de quién es cada cosa: candado para lo privado, dos personas para lo compartido */
+const PRIVATE = ['plata', 'habitos', 'notas'], COMMON = ['agenda', 'casa', 'comidas', 'fechas'];
+const scope = priv => `<span class="scope">${icon(priv ? 'lock' : 'people')}${priv ? 'Solo vos' : 'Compartido'}</span>`;
+const scopeIcon = priv => `<span class="scope-i" title="${priv ? 'Solo vos' : 'Compartido'}">${icon(priv ? 'lock' : 'people')}<span class="sr">${priv ? 'Solo vos' : 'Compartido'}</span></span>`;
+const head = (title, extra = '') => `<header class="vh"><div class="vh-t"><h1>${title}</h1>${PRIVATE.includes(UI.view) ? scope(true) : COMMON.includes(UI.view) ? scope(false) : ''}</div>${extra}</header>`;
 const field = (label, input, hint = '') => `<label class="f"><span>${label}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
 
 /* ---------- Hoy ---------- */
@@ -172,11 +179,11 @@ function captureBox() {
 function captureHint(text) {
   const p = L.parseCapture(text, today());
   if (!p) return 'También entiende «gasté 12 en el súper», «comprar pan y leche» o «nota: una idea».';
-  if (p.type === 'task') return `Tarea <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.star ? ', importante' : '') + (p.priv ? ', privada' : together() ? '. La ven los dos' : '');
-  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}`;
-  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>`;
-  if (p.type === 'shopping') return `Lista del súper: <b>${esc(p.items.join(', '))}</b>`;
-  return 'Nota nueva';
+  if (p.type === 'task') return `Tarea <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.star ? ', importante' : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
+  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}. Solo lo ves vos`;
+  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>. Solo lo ves vos`;
+  if (p.type === 'shopping') return `Lista del súper: <b>${esc(p.items.join(', '))}</b>. Compartida`;
+  return 'Nota nueva. Solo la ves vos';
 }
 function capture(text) {
   const p = L.parseCapture(text, today()); if (!p) return;
@@ -199,22 +206,22 @@ function vToday() {
   const meals = MEALS.map(([k, n]) => [n, mark(`m|${t}|${k}`)]).filter(x => x[1]);
   const chores = all('chores').filter(c => mine(c) && L.choreDue(c, t));
   const mood = mark(`jm|${t}`);
-  return `${skyHeader()}${captureBox()}
+  return `${skyHeader()}${captureBox()}${S.data.rec ? '' : `<div class="notice"><p>Todavía no tenés código de recuperación. Sin él, si olvidás tu contraseña no podés entrar en un dispositivo nuevo.</p><button class="btn" ${act('code')}>Crear código</button></div>`}
   <div class="cols"><div>
     <section><div class="sh"><h2>Para hoy</h2>${[...list, ...loose].filter(x => !x.done).length > 1 ? `<button class="link" ${act('pick')}>¿Por dónde empiezo?</button>` : ''}</div>
       ${list.length ? `<ul class="list">${list.map(x => taskRow(x, { date: x.date !== t })).join('')}</ul>` : empty('Día libre por ahora. Lo que anotes para hoy aparece acá.')}</section>
     ${other.length ? `<section><h2>El día de ${esc(people().filter(p => p.id !== S.data.me).map(p => p.name).join(' y '))}</h2><ul class="list">${other.map(x => taskRow(x, { date: false })).join('')}</ul></section>` : ''}
     ${loose.length ? `<section><h2>Sin fecha</h2><ul class="list">${loose.slice(0, 6).map(x => taskRow(x)).join('')}</ul>${loose.length > 6 ? `<button class="link" ${act('go', { to: 'agenda' })}>Ver las ${loose.length}</button>` : ''}</section>` : ''}
   </div><div>
-    <section><div class="sh"><h2>Hábitos</h2></div>${habits.length ? `<div class="chips">${habits.map(h => `<button class="chip" ${act('habit', { id: h.id, d: t })} aria-pressed="${habitDone(h, t)}">${icon('check')}${esc(h.name)}</button>`).join('')}</div>`
+    <section><div class="sh"><h2>Hábitos</h2>${scope(true)}</div>${habits.length ? `<div class="chips">${habits.map(h => `<button class="chip" ${act('habit', { id: h.id, d: t })} aria-pressed="${habitDone(h, t)}">${icon('check')}${esc(h.name)}</button>`).join('')}</div>`
       : all('habits').length ? '<p class="mute">Hoy no te toca ninguno.</p>' : empty('Elegí uno chiquito para arrancar.', act('habit-edit'), 'Crear un hábito')}</section>
-    ${chores.length ? `<section><h2>En casa</h2><div class="chips">${chores.map(c => `<button class="chip" ${act('chore', { id: c.id })} aria-pressed="${choreDone(c, t)}">${icon('check')}${esc(c.title)}</button>`).join('')}</div></section>` : ''}
-    ${soon.length ? `<section><h2>Se viene</h2><ul class="plain">${soon.slice(0, 5).map(x => `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)}</span><b class="${x.on < t ? 'late' : ''}">${x.on < t ? 'Venció ' : ''}${relDate(x.on)}</b></button></li>`).join('')}</ul></section>` : ''}
-    ${meals.length || shop ? `<section><h2>Cocina</h2><ul class="plain">${meals.map(([n, v]) => `<li><button class="row" ${act('go', { to: 'comidas', k: n })}><span>${n}</span><b>${esc(v)}</b></button></li>`).join('')}
+    ${chores.length ? `<section><div class="sh"><h2>En casa</h2>${scope(false)}</div><div class="chips">${chores.map(c => `<button class="chip" ${act('chore', { id: c.id })} aria-pressed="${choreDone(c, t)}">${icon('check')}${esc(c.title)}</button>`).join('')}</div></section>` : ''}
+    ${soon.length ? `<section><h2>Se viene</h2><ul class="plain">${soon.slice(0, 5).map(x => `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)} ${scopeIcon(x.priv)}</span><b class="${x.on < t ? 'late' : ''}">${x.on < t ? 'Venció ' : ''}${relDate(x.on)}</b></button></li>`).join('')}</ul></section>` : ''}
+    ${meals.length || shop ? `<section><div class="sh"><h2>Cocina</h2>${scope(false)}</div><ul class="plain">${meals.map(([n, v]) => `<li><button class="row" ${act('go', { to: 'comidas', k: n })}><span>${n}</span><b>${esc(v)}</b></button></li>`).join('')}
       ${shop ? `<li><button class="row" ${act('go', { to: 'casa' })}><span>Lista del súper</span><b>${plural(shop, 'cosa', 'cosas')}</b></button></li>` : ''}</ul></section>` : ''}
-    <section><div class="sh"><h2>¿Qué clima tuvo tu día?</h2><button class="link" ${act('journal')}>Ver anteriores</button></div>
+    <section><div class="sh"><h2>¿Qué clima tuvo tu día?</h2>${scope(true)}</div>
       <div class="moods" role="group" aria-label="Clima del día">${MOODS.map((m, i) => `<button ${act('mood', { i })} aria-pressed="${mood === i}">${m}</button>`).join('')}</div>
-      <textarea rows="2" data-mark="jt|${t}" aria-label="Una línea sobre hoy" placeholder="Una línea sobre hoy">${esc(mark(`jt|${t}`))}</textarea></section>
+      <textarea rows="2" data-mark="jt|${t}" aria-label="Una línea sobre hoy" placeholder="Una línea sobre hoy">${esc(mark(`jt|${t}`))}</textarea><button class="link" ${act('journal')}>Ver días anteriores</button></section>
   </div></div>`;
 }
 
@@ -228,7 +235,7 @@ function vWeek() {
   return `${head('Agenda', stepper('week', range, UI.week !== L.mondayOf(t) ? 'Esta semana' : ''))}
     ${late.length ? `<section><h2>Quedó atrasado</h2><ul class="list">${late.map(x => taskRow(x)).join('')}</ul></section>` : ''}
     <div class="week">${days.map(d => `<section class="day ${d === t ? 'now' : ''} ${d < t ? 'past' : ''}"><div class="sh"><h2>${cap(dayName(d))} <span>${dayNum(d)}</span></h2><button class="ib" ${act('task-new', { d })} aria-label="Agregar el ${longDate(d)}">${icon('plus')}</button></div>
-      ${special.filter(x => x.on === d).map(x => `<button class="special" ${act('date-edit', { id: x.id })}>${esc(x.title)}</button>`).join('')}
+      ${special.filter(x => x.on === d).map(x => `<button class="special" ${act('date-edit', { id: x.id })}><span>${esc(x.title)}</span>${scopeIcon(x.priv)}</button>`).join('')}
       <ul class="list">${tasksOn(d).map(x => taskRow(x, { date: false })).join('')}</ul></section>`).join('')}</div>
     <section><div class="sh"><h2>Sin fecha</h2><button class="ib" ${act('task-new', { d: '' })} aria-label="Agregar tarea sin fecha">${icon('plus')}</button></div>
       ${loose.length ? `<ul class="list">${loose.map(x => taskRow(x)).join('')}</ul>` : '<p class="mute">Lo que quieras hacer algún día va acá.</p>'}</section>`;
@@ -315,7 +322,7 @@ function vMeals() {
 function vDates() {
   const t = today(), ds = datesSoon();
   return `${head('Fechas importantes', `<button class="btn primary" ${act('date-edit')}>Nueva fecha</button>`)}
-    ${ds.length ? `<ul class="plain dates">${ds.map(x => { const n = L.daysBetween(t, x.on); return `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)}<small>${cap(longDate(x.on))}${x.on.slice(0, 4) !== t.slice(0, 4) ? ' de ' + x.on.slice(0, 4) : ''}${x.yearly ? ', todos los años' : ''}</small></span><b class="${n < 0 ? 'late' : ''}">${n < 0 ? 'Venció' : n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : `Faltan ${n} días`}</b></button></li>`; }).join('')}</ul>`
+    ${ds.length ? `<ul class="plain dates">${ds.map(x => { const n = L.daysBetween(t, x.on); return `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)} ${scopeIcon(x.priv)}<small>${cap(longDate(x.on))}${x.on.slice(0, 4) !== t.slice(0, 4) ? ' de ' + x.on.slice(0, 4) : ''}${x.yearly ? ', todos los años' : ''}</small></span><b class="${n < 0 ? 'late' : ''}">${n < 0 ? 'Venció' : n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : `Faltan ${n} días`}</b></button></li>`; }).join('')}</ul>`
       : empty('Cumpleaños, el vencimiento del pasaporte, la renovación del alquiler. Dos semanas antes aparecen en Hoy.')}`;
 }
 
@@ -331,7 +338,7 @@ function vSettings() {
     <div class="btns"><button class="btn" ${act('invite')}>${together() ? 'Hacer otra invitación' : 'Invitar a tu pareja'}</button></div></section>
   <section><h2>Sincronización</h2><p>${St.hasToken() ? `Conectada a ${esc(r.owner)}/${esc(r.repo)}. ` : ''}${syncLabel()}.${S.msg ? ` <span class="late">${esc(S.msg)}</span>` : ''}</p>
     <div class="btns">${St.hasToken() ? `<button class="btn" ${act('sync')}>Sincronizar ahora</button>` : ''}<button class="btn" ${act('token')}>${St.hasToken() ? 'Cambiar token' : 'Conectar con GitHub'}</button></div></section>
-  <section><h2>Seguridad</h2><div class="btns"><button class="btn" ${act('pw')}>Cambiar contraseña</button><button class="btn" ${act('lock')}>Bloquear ahora</button><button class="btn danger" ${act('disconnect')}>Desconectar este dispositivo</button></div></section>
+  <section><h2>Seguridad</h2><p class="mute">Con el código de recuperación podés elegir otra contraseña si te olvidás la tuya.</p><div class="btns"><button class="btn" ${act('code')}>${S.data.rec ? 'Ver mi código de recuperación' : 'Crear código de recuperación'}</button><button class="btn" ${act('pw')}>Cambiar contraseña</button><button class="btn" ${act('lock')}>Bloquear ahora</button><button class="btn danger" ${act('disconnect')}>Desconectar este dispositivo</button></div></section>
   <section><h2>Copia de seguridad</h2><p class="mute">El archivo se descarga sin cifrar: guardalo en un lugar privado.</p><div class="btns"><button class="btn" ${act('export')}>Descargar copia</button><label class="btn">Recuperar una copia<input type="file" id="import" accept="application/json,.json" class="sr"></label></div></section></div>`;
 }
 
@@ -427,7 +434,7 @@ const tokenHelp = () => `<details><summary>¿Cómo saco el token?</summary><ol>
 const tokenFields = () => { const r = St.repo(); return `${field('Token de GitHub', '<input type="password" name="token" autocomplete="off" placeholder="github_pat_…" required>')}
   <details><summary>Guardar en otro repo</summary><p class="mute">Puede ser uno privado, si le das acceso al token.</p><div class="two">${field('Usuario', `<input name="owner" value="${esc(r.owner)}" required>`)}${field('Repo', `<input name="repo" value="${esc(r.repo)}" required>`)}</div></details>`; };
 const editToken = () => openSheet(St.hasToken() ? 'Cambiar token' : 'Conectar con GitHub', tokenHelp() + tokenFields(), async f => { await St.connect(need(f.get('token'), 'Pegá el token.'), f.get('owner'), f.get('repo')); toast('Conectado con GitHub.'); });
-const editPw = () => openSheet('Cambiar contraseña', `${field('Contraseña actual', '<input type="password" name="old" autocomplete="current-password">')}${field('Contraseña nueva', '<input type="password" name="pw" autocomplete="new-password">', 'Mínimo 10 caracteres. Tus otros dispositivos te van a pedir la nueva.')}${field('Repetila', '<input type="password" name="pw2" autocomplete="new-password">')}`, async f => {
+const editPw = () => openSheet('Cambiar contraseña', `${field('Contraseña actual', '<input type="password" name="old" autocomplete="current-password">', 'Si no te la acordás, poné tu código de recuperación.')}${field('Contraseña nueva', '<input type="password" name="pw" autocomplete="new-password">', 'Mínimo 10 caracteres. Tus otros dispositivos te van a pedir la nueva.')}${field('Repetila', '<input type="password" name="pw2" autocomplete="new-password">')}`, async f => {
   checkPw(f); await St.changePassword(f.get('old'), f.get('pw')); toast('Contraseña cambiada.');
 });
 function checkPw(f) {
@@ -446,10 +453,17 @@ function inviteSheet() {
   });
 }
 
+async function codeSheet() {
+  const { code, saved } = await St.recoveryCode(); render(true);
+  openSheet('Tu código de recuperación', `<p>Guardalo fuera de esta app: en un gestor de contraseñas o en un papel. Si olvidás tu contraseña, con este código elegís otra y no perdés nada.</p>
+    ${field('Código', `<textarea id="inv" class="code" rows="2" readonly>${code}</textarea>`, 'No se lo pases a nadie: abre tu parte privada.')}
+    ${saved ? '' : '<p class="late">Todavía no se pudo guardar en GitHub. El código va a servir recién cuando diga «Guardado».</p>'}`, null, `<button type="button" class="btn" ${act('copy')}>Copiar</button><button type="button" class="btn primary" ${act('close')}>Ya lo guardé</button>`);
+}
+
 /* ---------- acciones ---------- */
 const ACTIONS = {
   go: d => go(d.to),
-  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}${VIEWS[k]}</button>`).join('')}</div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
+  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}<span>${VIEWS[k]}</span>${k === 'ajustes' ? '' : scope(PRIVATE.includes(k))}</button>`).join('')}</div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
   sync: () => {
     if (!St.hasToken()) return editToken();
     if (/token|permiso|repo\b/i.test(S.msg)) { toast(S.msg); return editToken(); }
@@ -489,8 +503,8 @@ const ACTIONS = {
     else UI.month = +d.n ? L.addMonths(UI.month + '-01', +d.n).slice(0, 7) : today().slice(0, 7);
     render(true);
   },
-  token: editToken, pw: editPw, invite: inviteSheet,
-  copy: async () => { const t = $('#inv'); try { await navigator.clipboard.writeText(t.value); toast('Invitación copiada.'); } catch { t.select(); toast('Copiala con Ctrl+C o manteniendo apretado.'); } },
+  token: editToken, pw: editPw, invite: inviteSheet, code: codeSheet,
+  copy: async () => { const t = $('#inv'); try { await navigator.clipboard.writeText(t.value); toast('Copiado.'); } catch { t.select(); toast('Copiala con Ctrl+C o manteniendo apretado.'); } },
   lock: async () => { await St.sync(); if (S.state === 'error' && !confirm('Hay cambios sin subir. Quedan guardados en este dispositivo. ¿Bloquear igual?')) return; St.lock(); },
   disconnect: async () => {
     await St.sync();
@@ -499,7 +513,7 @@ const ACTIONS = {
     St.disconnect();
   },
   export: () => {
-    const { casaKey, me, ...copy } = S.data;
+    const { casaKey, me, rec, ...copy } = S.data;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 1)], { type: 'application/json' }));
     a.download = `horizonte-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
@@ -563,16 +577,27 @@ async function boot() {
     $('#g-inv').onclick = gateInvite;
     $('#g-local').onclick = () => { St.useLocal(); boot(); };
   } else if (r.screen === 'create') {
-    gate(`<h1>${r.invited ? 'Te damos la bienvenida' : 'Creá tu entrada'}</h1><p>Con tu contraseña se cifra tu parte privada${r.invited ? ', que solo vas a ver vos' : ''}. <b>Si la olvidás, no hay forma de recuperar los datos</b>, así que guardala en un lugar seguro.</p><form>
+    gate(`<h1>${r.invited ? 'Te damos la bienvenida' : 'Creá tu entrada'}</h1><p>Con tu contraseña se cifra tu parte privada${r.invited ? ', que solo vas a ver vos' : ''}. Al entrar te vamos a dar un <b>código de recuperación</b> por si algún día la olvidás.</p><form>
       ${field('Tu nombre', '<input name="name" maxlength="40" autocomplete="given-name" required>')}      ${field('Contraseña', '<input type="password" name="pw" autocomplete="new-password" required>', 'Mínimo 10 caracteres. Tres o cuatro palabras sueltas funcionan bien.')}${field('Repetila', '<input type="password" name="pw2" autocomplete="new-password" required>')}${ERR}<button class="btn primary" type="submit">Crear y entrar</button></form>${r.invited ? '<button class="link" id="g-have">Ya tengo contraseña</button>' : ''}`,
-      async f => { checkPw(f); await St.create(f.get('pw'), need(f.get('name'), 'Escribí tu nombre.')); enter(); });
+      async f => { checkPw(f); await St.create(f.get('pw'), need(f.get('name'), 'Escribí tu nombre.')); enter(); codeSheet(); });
     if (r.invited) $('#g-have').onclick = () => { St.forgetInvite(); boot(); };
   } else {
     gate(`<h1>Hola de nuevo</h1>${r.err ? `<p class="late">${esc(r.err.message)} Podés abrir la copia de este dispositivo.</p>` : ''}<form>${field('Contraseña', '<input type="password" name="pw" autocomplete="current-password" required>')}
-      <label class="check"><input type="checkbox" name="keep" checked> Recordarme en este dispositivo</label>${ERR}<button class="btn primary" type="submit">Entrar</button></form><button class="link" id="g-reset">Usar otro token</button>`,
+      <label class="check"><input type="checkbox" name="keep" checked> Recordarme en este dispositivo</label>${ERR}<button class="btn primary" type="submit">Entrar</button></form><button class="link" id="g-forgot">Olvidé mi contraseña</button><button class="link" id="g-reset">Usar otro token</button>`,
       async f => { if (!await St.unlock(r, f.get('pw'), !!f.get('keep'))) throw new Error('La contraseña no es correcta.'); enter(); });
+    $('#g-forgot').onclick = () => gateRecover(r);
     $('#g-reset').onclick = () => { if (confirm('Se borra la copia de este dispositivo, incluidos los cambios sin subir. Lo que ya está en GitHub no se toca. ¿Seguir?')) St.disconnect(); };
   }
+}
+function gateRecover(r) {
+  if (!r.people.some(p => p.env.rec)) {
+    gate('<h1>Falta el código</h1><p>Esta entrada no tiene código de recuperación. Si la app sigue abierta en otro dispositivo, crealo ahí desde Ajustes y volvé a intentar.</p><button class="btn primary" id="g-back">Volver</button>');
+  } else {
+    gate(`<h1>Elegí otra contraseña</h1><p>Necesitás el código de recuperación que guardaste.</p><form>${field('Código de recuperación', '<input name="code" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>')}
+      ${field('Contraseña nueva', '<input type="password" name="pw" autocomplete="new-password" required>', 'Mínimo 10 caracteres.')}${field('Repetila', '<input type="password" name="pw2" autocomplete="new-password" required>')}${ERR}<button class="btn primary" type="submit">Cambiar y entrar</button></form><button class="link" id="g-back">Volver</button>`,
+      async f => { checkPw(f); if (!await St.recover(r, f.get('code'), f.get('pw'))) throw new Error('El código no es correcto. Revisá que esté completo.'); enter(); toast('Listo, ya tenés contraseña nueva.'); });
+  }
+  $('#g-back').onclick = boot;
 }
 function gateInvite() {
   gate(`<h1>Pegá tu invitación</h1><p>Es el código que te mandó tu pareja. Se usa una sola vez en cada dispositivo.</p><form>${field('Invitación', '<textarea name="code" rows="4" autocomplete="off" required></textarea>')}${ERR}<button class="btn primary" type="submit">Seguir</button></form><button class="link" id="g-back">Volver</button>`,

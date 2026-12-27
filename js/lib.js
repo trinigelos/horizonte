@@ -198,7 +198,7 @@ export function normalize(d) {
 /* Combina dos copias: de cada cosa gana la versión más nueva. Los borrados viajan como marca durante 180 días. */
 export function merge(a, b, now = Date.now()) {
   a = normalize(a); b = normalize(b);
-  const out = { ...b, marks: { ...b.marks } }, cutoff = now - 180 * 864e5;
+  const out = { ...b, rec: b.rec || a.rec, marks: { ...b.marks } }, cutoff = now - 180 * 864e5;
   for (const c of COLLECTIONS) {
     const map = new Map(b[c].map(x => [x.id, x]));
     a[c].forEach(x => { const y = map.get(x.id); if (!y || (x.updated || 0) > (y.updated || 0)) map.set(x.id, x); });
@@ -208,6 +208,11 @@ export function merge(a, b, now = Date.now()) {
   return out;
 }
 
+/* ---------- código de recuperación ---------- */
+const ABC = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789'; // 32 signos, sin I, L, O ni U para no confundirlos
+export const makeCode = bytes => [...bytes].map(b => ABC[b % 32]).join('').replace(/.{4}(?=.)/g, '$&-');
+export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+
 /* ---------- compartido y privado ---------- */
 /* Lo que ven los dos va en "casa"; lo demás, en la parte privada de cada persona. */
 const SHARED = ['shop', 'chores'], MIXED = ['tasks', 'dates']; // las mixtas son compartidas salvo que tengan priv
@@ -215,7 +220,7 @@ const sharedMark = k => /^(m|c|p)\|/.test(k); // comidas, limpiezas y nombres
 /* Devuelve la parte pedida siempre en el mismo orden, para poder comparar dos copias como texto. */
 export function part(data, which) {
   const casa = which === 'casa', out = { v: 1 };
-  if (!casa) { out.me = data.me; out.casaKey = data.casaKey; }
+  if (!casa) { out.me = data.me; out.casaKey = data.casaKey; out.rec = data.rec; }
   for (const c of COLLECTIONS) {
     out[c] = (data[c] || []).filter(x => (MIXED.includes(c) ? !x.priv : SHARED.includes(c)) === casa).sort((a, b) => a.id < b.id ? -1 : 1);
   }
@@ -223,7 +228,7 @@ export function part(data, which) {
   return out;
 }
 export function join(priv, casa) {
-  const out = { v: 1, me: priv.me, casaKey: priv.casaKey };
+  const out = { v: 1, me: priv.me, casaKey: priv.casaKey, rec: priv.rec };
   priv = normalize(priv); casa = normalize(casa);
   for (const c of COLLECTIONS) out[c] = [...priv[c], ...casa[c]];
   out.marks = { ...casa.marks, ...priv.marks };

@@ -2,7 +2,7 @@
    - casa.enc.json: lo compartido. Su clave es al azar y viaja adentro de la parte privada de cada persona.
    - persona-*.enc.json: lo privado de cada uno. Su clave sale de la contraseña de esa persona (PBKDF2).
    En este dispositivo queda una copia de los dos, también cifrada. */
-import { merge, normalize, part, join, uid } from './lib.js';
+import { merge, normalize, part, join, uid, makeCode, cleanCode } from './lib.js';
 
 const P = 'horizonte:', BRANCH = 'datos', ITER = 600000, CASA = 'casa.enc.json', PERSON = /^persona-[a-z0-9]+\.enc\.json$/;
 const isLocalHost = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
@@ -53,8 +53,17 @@ const importKey = raw => crypto.subtle.importKey('raw', unb64(raw), { name: 'AES
 const casaKey = () => importKey(S.data.casaKey);
 async function encrypt(w) {
   const obj = part(S.data, w);
-  return w === 'casa' ? seal(await casaKey(), obj) : seal(S.key, obj, { iter: ITER, salt: b64(S.salt) });
+  if (w === 'casa') return seal(await casaKey(), obj);
+  const key = S.key, extra = { iter: ITER, salt: b64(S.salt) };
+  if (obj.rec) { // la clave privada, cerrada también con el código de recuperación
+    const salt = unb64(obj.rec.salt);
+    extra.rec = { ...await seal(await codeKey(obj.rec.code, salt), { k: await rawKey(key) }), salt: obj.rec.salt };
+  }
+  return seal(key, obj, extra);
 }
+/* el código es al azar (120 bits), así que no necesita tantas vueltas como una contraseña */
+const codeKey = (code, salt) => deriveKey(cleanCode(code), salt, 1000);
+const newRec = () => ({ code: makeCode(crypto.getRandomValues(new Uint8Array(24))), salt: b64(crypto.getRandomValues(new Uint8Array(16))) });
 const rawKey = async k => b64(await crypto.subtle.exportKey('raw', k));
 async function remember() { write('rk', { salt: b64(S.salt), k: await rawKey(S.key) }); }
 async function rememberedKey(salt) {
@@ -157,6 +166,7 @@ async function doSync() {
         const sent = text(w), res = await remotePut(w, await encrypt(w));
         if (!S.data) return;
         if (res.ok) { V[w] = { sha: (await res.json()).content.sha, saved: sent }; break; }
+        if (res.status === 404 && V[w].sha) { V[w].sha = null; continue; } // borraron la rama o el archivo: se crea de nuevo
         if (![409, 422].includes(res.status)) throw httpError(res);
         const rem = await remoteGet(fileOf(w));
         if (rem) { await absorb(w, rem); hooks.render(); } else V[w].sha = null;
@@ -254,6 +264,24 @@ export async function unlock(ctx, pw, keep) {
   }
   return false;
 }
+/* entra con el código de recuperación y deja una contraseña nueva */
+export async function recover(ctx, code, pw) {
+  for (const p of ctx.people) {
+    if (!p.env.rec) continue;
+    let key;
+    try { key = await importKey((await decrypt(p.env.rec, await codeKey(code, unb64(p.env.rec.salt)))).k); } catch { continue; }
+    await open(p, ctx, key, null);
+    await setPassword(pw);
+    return true;
+  }
+  return false;
+}
+/* devuelve el código de esta persona; si todavía no tiene, lo crea y lo guarda */
+export async function recoveryCode() {
+  if (!S.data.rec) { S.data.rec = newRec(); changed(); }
+  if (cfg.token && dirty()) await sync();
+  return { code: S.data.rec.code, saved: !cfg.token || !dirty() };
+}
 export async function create(pw, name) {
   if (cfg.token) { // la contraseña es lo que distingue a cada persona al entrar en un dispositivo nuevo
     const files = Object.keys(await remoteList()).filter(f => PERSON.test(f));
@@ -265,7 +293,7 @@ export async function create(pw, name) {
   const me = uid(), t = Date.now();
   V = blank();
   S.salt = crypto.getRandomValues(new Uint8Array(16)); S.pw = pw; S.key = await deriveKey(pw, S.salt);
-  S.data = { ...normalize({}), me, casaKey: inviteKey || b64(crypto.getRandomValues(new Uint8Array(32))) };
+  S.data = { ...normalize({}), me, casaKey: inviteKey || b64(crypto.getRandomValues(new Uint8Array(32))), rec: newRec() };
   S.data.marks = { 's|name': { v: name, t }, ['p|' + me]: { v: name, t } };
   inviteKey = null; cfg.file = `persona-${me}.enc.json`; write('cfg', cfg);
   await remember(); changed(); await sync();
@@ -306,9 +334,13 @@ export const forgetInvite = () => { inviteKey = null; };
 export function useLocal() { cfg = { local: true }; write('cfg', cfg); }
 export function disconnect() { cacheSeq++; ['cfg', 'cache', 'rk'].forEach(drop); cfg = {}; inviteKey = null; lock(); }
 export async function changePassword(old, next) {
-  if ((await rawKey(await deriveKey(old, S.salt))) !== (await rawKey(S.key))) throw new Error('La contraseña actual no es correcta.');
+  const byCode = S.data.rec && cleanCode(old) === cleanCode(S.data.rec.code);
+  if (!byCode && (await rawKey(await deriveKey(old, S.salt))) !== (await rawKey(S.key))) throw new Error('La contraseña actual no es correcta.');
+  await setPassword(next);
+}
+async function setPassword(next) {
   S.salt = crypto.getRandomValues(new Uint8Array(16)); S.pw = next; S.key = await deriveKey(next, S.salt);
-  if (remembered()) await remember();
+  await remember();
   V.priv.saved = ''; changed(); await sync();
 }
 export const pref = (k, v) => v === undefined ? read('pref:' + k) : write('pref:' + k, v);
