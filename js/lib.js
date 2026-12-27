@@ -73,7 +73,7 @@ export const INCOME = {
 };
 export function guessIn(text) {
   const words = norm(text).split(/[^a-z0-9]+/);
-  return Object.keys(INCOME).find(k => INCOME[k].words.split(' ').some(w => w && words.includes(w))) || 'i-otros';
+  return Object.keys(INCOME).find(k => INCOME[k].words.split(' ').some(w => w && words.includes(w))) || (party(text, 'in') ? 'i-personas' : 'i-otros');
 }
 /* modo: por dónde entró o salió la plata */
 export const PAY = ['Efectivo', 'Fineco', 'N26', 'Revolut', 'PayPal'];
@@ -84,21 +84,37 @@ export function payName(s) {
 const PAY_RX = /(?:^|\s)(?:(?:en|con|por|de|a|al)\s+)?(efectivo|cash|fineco|n26|revolut|paypal)(?=$|[\s.,;])/i;
 export const merchantKey = s => norm(s).replace(/\(.*?\)/g, ' ').replace(/[\d*#./,:-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
+/* un bonifico dice quién manda (ordinante) y quién recibe (beneficiario); el PDF puede cortar esas palabras con un espacio */
+const flex = w => [...w].map(c => c === ' ' ? '\\s+' : c === '-' ? '\\s?-\\s?' : c).join('\\s?');
+const ORDER = `(?:${flex('ordinante')}|ord)`, PAYEE = `(?:${flex('beneficiario')}|ben)`;
+const LABEL = `(?:${flex('banca')}\\s+${ORDER}|${ORDER}|${PAYEE}|dt\\s?-\\s?ord|${flex('info-cli')}|${flex('data')}\\s+(?:${flex('accredito')}|${flex('inserimento')}|ord)|${flex('causale')}|${flex('iban')}|ins|da|${flex('canale')}|${flex('transid')}|trn|cro)`;
+const side = who => new RegExp(`(?:^|\\s)(?<!banca\\s)(?<!-\\s?)${who}\\s*:\\s*(.+?)(?=\\s+${LABEL}\\s*:|$)`, 'i');
+const FROM = side(ORDER), TO = side(PAYEE);
+/* la otra persona: quien manda si la plata entra, quien recibe si sale */
+export function party(s, kind) {
+  s = String(s || '').replace(/\s+/g, ' ').trim(); const from = s.match(FROM)?.[1], to = s.match(TO)?.[1];
+  return (from && to ? (kind === 'out' ? to : from) : from || to || '').trim();
+}
+/* lo que hay que mirar para saber si es un traspaso */
+export const transferText = (s, kind) => party(s, kind) || String(s || '');
 /* lo que el banco agrega alrededor del nombre: tarjeta, fecha, IBAN, número de operación */
-export function cleanNote(s) {
-  s = String(s || '').replace(/\s+/g, ' ').trim(); const raw = s, who = s.match(/^(?:ben|beneficiario|ord|ordinante)\s*:\s*(.+?)(?:\s+(?:ins|iban|data ins\w*|da|canale|transid)\s*:.*)?$/i);
-  if (who) s = who[1]; else s = s.replace(/^(?:to|from)\s+(?=\S)/i, '');
+export function cleanNote(s, kind) {
+  s = String(s || '').replace(/\s+/g, ' ').trim(); const raw = s, who = party(s, kind);
+  if (who) return who;
+  s = s.replace(/^(?:to|from)\s+(?=\S)/i, '');
   if (/\s(?:carta n\.|data operazione)/i.test(s)) s = s.replace(/\s+(?:carta n\.|data operazione).*$/i, '').replace(/\s+[A-Z]{2}$/, '').replace(/[\s-]+$/, '');
   return s || raw;
 }
 /* así escribe Fineco los movimientos, aunque el archivo no diga el nombre del banco */
-export const finecoStyle = s => /carta n\.\s*\*+\s*\d+\s+data operazione|\bins\s*:.*\bda\s*:.*\btransid\s*:|\bdata inserime ?nto\s*:.*\bcanale\s*:/i.test(String(s || '').replace(/\s+/g, ' '));
+export const finecoStyle = s => /carta n\.\s*\*+\s*\d+\s+data operazione|\bins\s*:.*\bda\s*:.*\btransid\s*:|\bdata inserime ?nto\s*:.*\bcanale\s*:|^ordinante\s*:.*\bbanca ordinante\s*:|^ord\s*:.*\bdt-ord\s*:/i.test(String(s || '').replace(/\s+/g, ' '));
 
 /* ---------- traspasos: plata que pasa entre cuentas de la casa; no es gasto ni ingreso ---------- */
 const FEE = /\b(fee|plan|premium|metal|abbonamento|canone|comision|commissione|cuota)\b/;
 const BANKS = '(?:revolut|n26|fineco(?:bank)?)';
-const OWN = new RegExp(['giroconto', 'top.?up', 'ricarica (?:conto|da|di|con|tramite|apple|google)', 'traspaso', 'entre cuentas', `(?:bonifico|transfer|trasferimento|transferencia|payment|pagamento|retiro|prelievo)\\b.{0,25}\\b${BANKS}\\b`, `^${BANKS}\\b`,
-  '(?:bonifico|transfer|trasferimento|transferencia|retiro|deposito|versamento|aggiunta)\\b.{0,25}\\bpaypal\\b', 'bank deposit to pp', 'general withdrawal', 'transfer to bank', '(?:trasferimento|transferencia|retiro|prelievo).{0,20}(?:conto|cuenta) bancari'].join('|'));
+// solo si nombra la cuenta de destino u origen ("bonifico verso N26"), no si el banco aparece de casualidad
+const MOVE = '\\b(?:bonifico|transfer|trasferimento|transferencia|retiro|prelievo|deposito|versamento)', TOWARD = '(?:istantaneo |sepa )?(?:verso|a|al|su|sul|to|para|hacia|da|dal|from|desde) (?:il |mi |mio |conto |cuenta )*';
+const OWN = new RegExp(['giroconto', 'top.?up', 'ricarica (?:conto|da|di|con|tramite|apple|google)', 'traspaso', 'entre cuentas', `${MOVE} ${TOWARD}${BANKS}\\b`, `^${BANKS}\\b`,
+  `${MOVE} ${TOWARD}paypal\\b`, 'bank deposit to pp', 'general withdrawal', 'transfer to bank', '(?:trasferimento|transferencia|retiro|prelievo).{0,20}(?:conto|cuenta) bancari'].join('|'));
 export const looksOwn = text => { const t = norm(text); return OWN.test(t) && !FEE.test(t); };
 /* nombres: lista de nombres completos; tienen que estar todas las palabras, en cualquier orden */
 export function isNamed(text, names) {

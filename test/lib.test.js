@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, finecoStyle, guessCat, splitNames, otherEnd } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, guessIn, party, transferText, finecoStyle, guessCat, splitNames, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -93,7 +93,7 @@ test('qué cocinar con lo que hay', () => {
 });
 test('traspasos entre cuentas y entre ustedes', () => {
   for (const s of ['Bonifico verso N26', 'Top-up by *1234', 'Revolut**5678*', 'Giroconto', 'Trasferimento a PayPal', 'Trasferimento sul conto bancario', 'Transferencia a Revolut']) assert.ok(looksOwn(s), s);
-  for (const s of ['PayPal *Shein', 'Pagamento PayPal Netflix', 'Addebito SEPA PayPal Europe', 'Revolut Premium plan fee', 'Comisión PayPal', 'Esselunga', 'Bonifico da Laura Bianchi']) assert.ok(!looksOwn(s), s);
+  for (const s of ['PayPal *Shein', 'Pagamento PayPal Netflix', 'Addebito SEPA PayPal Europe', 'Revolut Premium plan fee', 'Comisión PayPal', 'Esselunga', 'Bonifico da Laura Bianchi', 'Bonifico Laura Bianchi Revolut Bank', 'Bonifico da Laura per N26']) assert.ok(!looksOwn(s), s);
   const names = ['Ana Pérez', 'Juan Gómez'];
   assert.ok(isNamed('BONIFICO DA GOMEZ JUAN MARIA', names)); assert.ok(isNamed('To Ana Perez', names)); assert.ok(!isNamed('Juan Rossi', names)); assert.ok(!isNamed('Analia Perez', names)); assert.ok(isNamed('Anabela Ruiz', ['Anab'])); assert.ok(!isNamed('algo', []));
   assert.deepEqual(splitNames('Ana Pérez y Juan Gómez'), names); assert.deepEqual(splitNames('Ana Pérez, Juan Gómez'), names);
@@ -106,6 +106,15 @@ test('nombres del banco sin relleno', () => {
   for (const [s, n, c] of [['Ben: Mario Rossi Ins: 01/01/2026 00:01 :00 Da: PHONE Iban: IT00X TransID: 1', 'Mario Rossi', 'otros'], ['Beneficiario: bar prueba caffe IBAN: I T00 Data Inserime nto: 01/01/2026 08:00:00 Canale: PHONE', 'bar prueba caffe', 'salidas'],
     ['TIENDA EJEMPLO ROMA IT ' + card, 'TIENDA EJEMPLO ROMA', 'otros'], ['FARMACIA EJEMPLO - IT ' + card, 'FARMACIA EJEMPLO', 'salud'], ['To Laura Bianchi', 'Laura Bianchi', 'otros'], ['Esselunga', 'Esselunga', 'super'], ['Toro Loco', 'Toro Loco', 'otros']]) { assert.equal(cleanNote(s), n); assert.equal(guessCat(cleanNote(s)), c, n); }
   assert.ok(finecoStyle('X IT ' + card)); assert.ok(!finecoStyle('Lidl')); assert.equal(cleanNote(''), '');
+});
+test('quién manda y quién recibe', () => {
+  const me = ['Ana Pérez', 'Juan Gómez'], own = (s, k) => isNamed(transferText(s, k), me) || looksOwn(transferText(s, k));
+  const a = 'Ordinante: Rosa Maria Prueba Benefi ciario: Ana Perez Banca Ordinante: Revolut Bank UAB Italy Br Data accredit', b = 'Ord: Pedro Ejemplo Ben: ANA PEREZ Dt-ord: 01/01/2026 Banca Ord: BAN KING X S.A Info-Cli: Payout - Envi', c = 'Ordinante: EJEMPLO ROSA Benef iciario: Ana Perez Banca Ordinante: BANCA X SP Data accredi';
+  assert.equal(party(a, 'in'), 'Rosa Maria Prueba'); assert.equal(party(b, 'in'), 'Pedro Ejemplo'); assert.equal(party(c, 'in'), 'EJEMPLO ROSA');
+  for (const s of [a, b, c]) { assert.ok(!own(s, 'in'), s); assert.equal(guessIn(s), 'i-personas'); }
+  assert.ok(own('Ordinante: GOMEZ JUAN E PEREZ ANA Beneficiario: Ana Perez Banca Ordinante: X', 'in')); assert.ok(own('Ord: Juan Gomez Ben: Ana Perez', 'in')); assert.ok(own('Ben: Ana Perez Ins: 01/01/2026', 'out'));
+  assert.ok(finecoStyle(a) && finecoStyle(b));
+  assert.equal(party('Ord: Ana Perez Ben: Rosa Prueba Ins: 1', 'out'), 'Rosa Prueba'); assert.ok(!own('Ord: Ana Perez Ben: Rosa Prueba', 'out')); assert.equal(party('Esselunga'), ''); assert.equal(party('Banca Ordinante: X'), '');
 });
 test('alertas del día', () => {
   task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });
