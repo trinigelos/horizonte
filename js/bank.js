@@ -1,6 +1,6 @@
 /* Lee movimientos de extractos: tablas (CSV y Excel) y PDF. Todo pasa en el dispositivo; el archivo no se guarda.
    Devuelve { moves: [{ date, amount, kind: 'in'|'out', note, detail, cat, acct, own }], acct, unsure }. */
-import { CATS, guessCat, norm, pad } from './lib.js';
+import { CATS, guessCat, guessIn, merchantKey, norm, pad } from './lib.js';
 
 const MONTHS = ['gen|ene|jan', 'feb', 'mar', 'apr|abr', 'mag|may', 'giu|jun', 'lug|jul', 'ago|aug', 'set|sep', 'ott|oct|okt', 'nov', 'dic|dec|dez'].map(m => m.split('|'));
 const DATE = /(?<![\d./-])(\d{4})-(\d{2})-(\d{2})(?!\d)|(?<![\d./-])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?![\d])|(?<!\d)(\d{1,2})\.?\s+(\p{L}{3,10})\.?,?\s+(\d{4})|(?<!\p{L})(\p{L}{3,9})\s+(\d{1,2}),\s+(\d{4})/u;
@@ -29,11 +29,12 @@ export function findAccount(text, file = '') {
   return ACCOUNTS.map(([n, r]) => [n, (text.match(new RegExp(r, 'gi')) || []).length]).sort((a, b) => b[1] - a[1]).filter(x => x[1])[0]?.[0] || '';
 }
 const catByName = s => { const n = norm(s); return n && (Object.keys(CATS).find(k => norm(CATS[k].name) === n) || { supermercado: 'super', 'restaurantes y delivery': 'salidas', 'transporte y viajes': 'transporte', compras: 'compras', vivienda: 'casa' }[n]) || ''; };
-export const merchantKey = s => norm(s).replace(/\(.*?\)/g, ' ').replace(/[\d*#./,:-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+/* tipos de ingreso de una planilla propia */
+const inByName = (type, note) => { const g = guessIn(note), n = norm(type); return !n ? '' : /venta|persona/.test(n) ? (g === 'i-ventas' ? g : 'i-personas') : guessIn(type); };
 function move(date, signed, note, extra = {}) {
   note = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const detail = [note, extra.detail].filter(Boolean).join(' ');
-  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: OWN.test(detail), cat: signed < 0 ? extra.cat || guessCat(detail) : '' };
+  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: OWN.test(detail), cat: signed < 0 ? extra.cat || guessCat(detail) : guessIn(detail) };
 }
 
 /* ---------- tablas ---------- */
@@ -41,7 +42,7 @@ const COL = {
   date: [/^(completed date|data completamento|fecha de finalizacion|data operazione|data contabile|booking date|fecha|data|date|datum)\b/, /^(started date|data valuta|value date)/],
   note: [/^descrizione.?completa/, /^(partner name|payee|beneficiario|nome del partner)/, /^(description|descripcion|descrizione|concepto|detalle|causale|name|nome)/],
   amount: [/^(amount|importe|importo|betrag|monto|cantidad)/], out: [/^(uscite|addebiti|dare|money out|denaro in uscita|debito|egreso)/], in: [/^(entrate|accrediti|avere|money in|denaro in entrata|credito|ingreso)/],
-  fee: [/^(fee|commissione|comision)/], state: [/^(state|stato|estado)$/], cat: [/^(seccion|categor)/], acct: [/^(cuenta|conto|account)$/]
+  fee: [/^(fee|commissione|comision)/], state: [/^(state|stato|estado)$/], cat: [/^(seccion|categor)/], type: [/^tipo/], acct: [/^(cuenta|conto|account)$/]
 };
 export function fromTable(sheets, file) {
   const moves = []; let unsure = false;
@@ -66,7 +67,8 @@ export function fromTable(sheets, file) {
       const cat = map.cat != null ? catByName(row[map.cat]) : '';
       const mv = move(date, v, row[map.note], { acct: map.acct != null ? String(row[map.acct] || '') : '', cat });
       if (spent && mv.kind === 'in') mv.cat = cat || 'otros'; // un reembolso baja el gasto de su categoría
-      mv.sure = !!cat; if (map.cat != null || map.acct != null) mv.own = false; // una planilla ya ordenada no trae traspasos mezclados
+      const typed = mv.kind === 'in' && map.type != null && /ingreso|entrate/i.test(name) && inByName(row[map.type], mv.note); if (typed) mv.cat = typed;
+      mv.sure = !!cat || !!typed; if (map.cat != null || map.acct != null) mv.own = false; // una planilla ya ordenada no trae traspasos mezclados
       found.push(mv);
     }
     if (!spent && map.amount != null && found.length > 3 && !/ingreso|entrate/i.test(name) && found.every(m => m.kind === 'in')) unsure = true;

@@ -12,25 +12,29 @@ test('fechas e importes de extractos', () => {
 });
 test('CSV de Revolut: comisión, rechazados y recargas propias', () => {
   const r = fromTable(readCsv('Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,Current,2026-07-01 10:00:00,2026-07-02 10:00:00,"Esselunga, RE",-12.50,0.50,EUR,COMPLETED,87.00\nTOPUP,Current,2026-07-03 10:00:00,2026-07-03 10:00:00,Top-up by *1234,100.00,0.00,EUR,COMPLETED,187.00\nCARD_PAYMENT,Current,2026-07-04 10:00:00,,Glovo,-20.00,0.00,EUR,REVERTED,187.00\n'), 'revolut.csv');
-  assert.deepEqual(short(r), [['2026-07-02', 'out', 13, 'Esselunga, RE', 'super', false], ['2026-07-03', 'in', 100, 'Top-up by *1234', '', true]]); assert.equal(r.acct, 'Revolut');
+  assert.deepEqual(short(r), [['2026-07-02', 'out', 13, 'Esselunga, RE', 'super', false], ['2026-07-03', 'in', 100, 'Top-up by *1234', 'i-otros', true]]); assert.equal(r.acct, 'Revolut');
 });
 test('tabla con entradas y salidas separadas', () => {
   const r = fromTable([{ name: 'Movimenti', rows: [['Conto Fineco'], ['Data', 'Entrate', 'Uscite', 'Descrizione', 'Descrizione_Completa'], ['01/07/2026', '', -30.2, 'Visa Debit', 'FARMACIA CENTRALE'], ['02/07/2026', 500, '', 'Bonifico', 'Stipendio']] }], 'x.xlsx');
-  assert.deepEqual(short(r), [['2026-07-01', 'out', 30.2, 'FARMACIA CENTRALE', 'salud', false], ['2026-07-02', 'in', 500, 'Stipendio', '', false]]); assert.equal(r.acct, 'Fineco');
+  assert.deepEqual(short(r), [['2026-07-01', 'out', 30.2, 'FARMACIA CENTRALE', 'salud', false], ['2026-07-02', 'in', 500, 'Stipendio', 'i-sueldo', false]]); assert.equal(r.acct, 'Fineco');
 });
 test('planilla propia: gastos en positivo, secciones, y los excluidos no entran', () => {
   const r = fromTable([{ name: 'Gastos', rows: [['Fecha', 'Mes', 'Cuenta', 'Descripción', 'Sección', 'Importe (€)'], ['01/07/2026', 'Julio', 'N26', 'Algo raro', 'Deporte y ocio', 9], ['', '', '', '', 'Total', 9]] }, { name: 'Excluidos', rows: [['Fecha', 'Descripción', 'Importe'], ['01/07/2026', 'x', 5]] }], 'f.xlsx');
   assert.deepEqual(short(r), [['2026-07-01', 'out', 9, 'Algo raro', 'ocio', false]]); assert.equal(r.moves[0].acct, 'N26');
 });
+test('ingresos de una planilla propia, por tipo', () => {
+  const r = fromTable([{ name: 'Ingresos', rows: [['Fecha', 'Cuenta', 'Descripción', 'Tipo', 'Importe'], ['01/07/2026', 'Fineco', 'Club', 'Sueldo Club', 900], ['02/07/2026', 'PayPal', 'Ana (medialunas)', 'Transferencias de personas / ventas', 9], ['03/07/2026', 'PayPal', 'Ana', 'Transferencias de personas / ventas', 5], ['04/07/2026', 'N26', 'Dueño', 'Devolución depósito', 50]] }], 'f.xlsx');
+  assert.deepEqual(r.moves.map(m => [m.cat, m.acct, m.sure]), [['i-sueldo', 'Fineco', true], ['i-ventas', 'PayPal', true], ['i-personas', 'PayPal', true], ['i-reint', 'N26', true]]);
+});
 test('PDF con columnas de salida, entrada y saldo', () => {
   const r = fromPdf([...row(10, [20, 'Data'], [100, 'Descrizione'], [300, 'Denaro in uscita'], [400, 'Denaro in entrata'], [510, 'Saldo']),
     ...row(30, [20, '1 lug 2026'], [100, 'Glovo'], [300, '€25.40'], [510, '€74.60']), ...row(40, [100, 'A: Glovo, Milano']),
     ...row(60, [20, '2 lug 2026'], [100, 'Maria Rossi'], [400, '€1,200.00'], [510, '€1,274.60'])], 'revolut.pdf');
-  assert.deepEqual(short(r), [['2026-07-01', 'out', 25.4, 'Glovo', 'salidas', false], ['2026-07-02', 'in', 1200, 'Maria Rossi', '', false]]); assert.equal(r.unsure, false);
+  assert.deepEqual(short(r), [['2026-07-01', 'out', 25.4, 'Glovo', 'salidas', false], ['2026-07-02', 'in', 1200, 'Maria Rossi', 'i-otros', false]]); assert.equal(r.unsure, false);
 });
 test('PDF con importes con signo y descripción en varias líneas', () => {
   const r = fromPdf([...row(10, [20, 'Lidl Italia'], [300, '01.07.2026'], [450, '-41,66€']), ...row(20, [20, 'Data valuta 01.07.2026']),
     ...row(40, [20, '03/07/26'], [70, '04/07/26'], [130, 'PAGAMENTO VISA DEBIT'], [450, '-7,00']), ...row(50, [130, 'TRENITALIA ROMA']),
     ...row(70, [20, 'Rossi'], [300, '05.07.2026'], [450, '+10,00€']), ...row(90, [20, 'Saldo al'], [300, '31.07.2026'], [450, '99,00€'])], 'n26.pdf');
-  assert.deepEqual(short(r), [['2026-07-01', 'out', 41.66, 'Lidl Italia', 'super', false], ['2026-07-03', 'out', 7, 'PAGAMENTO VISA DEBIT TRENITALIA ROMA', 'transporte', false], ['2026-07-05', 'in', 10, 'Rossi', '', false]]);
+  assert.deepEqual(short(r), [['2026-07-01', 'out', 41.66, 'Lidl Italia', 'super', false], ['2026-07-03', 'out', 7, 'PAGAMENTO VISA DEBIT TRENITALIA ROMA', 'transporte', false], ['2026-07-05', 'in', 10, 'Rossi', 'i-otros', false]]);
 });

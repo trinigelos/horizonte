@@ -56,6 +56,30 @@ export function guessCat(text) {
   for (const [id, c] of Object.entries(CATS)) if (c.words.split(' ').some(w => w && words.includes(w))) return id;
   return 'otros';
 }
+/* de dónde viene un ingreso; el orden importa al adivinar */
+export const INCOME = {
+  'i-sueldo': { name: 'Sueldo', words: 'sueldo stipendio salario competenze nomina salary honorarios' },
+  'i-premio': { name: 'Premios y extras', words: 'premio premios bonus bono aguinaldo' },
+  'i-reint': { name: 'Reintegros y depósitos', words: 'rimborso rimborsi reembolso reintegro devolucion deposito refund' },
+  'i-regalo': { name: 'Regalos', words: 'regalo regalos cumpleanos' },
+  'i-ventas': { name: 'Ventas', words: 'venta ventas pedido pedidos amelie torta tortas alfajor alfajores medialuna medialunas huevo huevos' },
+  'i-alquiler': { name: 'Alquiler', words: 'alquiler affitto' },
+  'i-personas': { name: 'Transferencias de personas', words: 'transferencia bonifico transfer' },
+  'i-otros': { name: 'Otros ingresos', words: '' }
+};
+export function guessIn(text) {
+  const words = norm(text).split(/[^a-z0-9]+/);
+  return Object.keys(INCOME).find(k => INCOME[k].words.split(' ').some(w => w && words.includes(w))) || 'i-otros';
+}
+/* modo: por dónde entró o salió la plata */
+export const PAY = ['Efectivo', 'Fineco', 'N26', 'Revolut', 'PayPal'];
+export function payName(s) {
+  s = String(s || '').trim(); const n = norm(s);
+  return /^(efectivo|cash|contado|contanti)$/.test(n) ? 'Efectivo' : PAY.find(p => norm(p) === n) || s;
+}
+const PAY_RX = /(?:^|\s)(?:(?:en|con|por|de|a|al)\s+)?(efectivo|cash|fineco|n26|revolut|paypal)(?=$|[\s.,;])/i;
+export const merchantKey = s => norm(s).replace(/\(.*?\)/g, ' ').replace(/[\d*#./,:-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+
 /* "1.250,50", "1250.5" y "1,250.50" → número */
 export function parseAmount(s) {
   s = String(s).replace(/[^\d.,]/g, '');
@@ -145,12 +169,13 @@ export function parseCapture(raw, today) {
 
   m = text.match(/^(gast[eé]|pagu[eé]|cobr[eé]|ingres[oó]|me pagaron)\s+(.*)$/isu);
   if (m) {
+    const pay = m[2].match(PAY_RX), acct = pay ? payName(pay[1]) : ''; if (pay) m[2] = m[2].replace(pay[0], ' ');
     const amt = m[2].match(/[€$]?\s?(\d[\d.,]*)\s?(?:€|\$|euros?|pesos?)?/iu);
     const amount = amt ? parseAmount(amt[1].replace(/[.,]+$/, '')) : 0;
     if (amount > 0) {
       const type = /^(gast|pagu)/i.test(m[1]) ? 'expense' : 'income';
       const note = tidy(m[2].replace(amt[0], ' ').replace(/^\s*(en|de|por|para)(\s+(el|la|los|las))?\s+/iu, ' '));
-      return { type, amount, note, cat: type === 'expense' ? guessCat(note) : '' };
+      return { type, amount, note, cat: type === 'expense' ? guessCat(note) : guessIn(note), acct };
     }
   }
 

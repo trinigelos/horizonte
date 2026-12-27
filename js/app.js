@@ -188,8 +188,8 @@ function captureHint(text) {
   if (!p) return 'También: «gasté 12 en el súper», «comprar pan», «alerta sacar la basura 21hs».';
   if (p.type === 'alert') return `Alerta <b>${esc(p.text)}</b>, ${relDate(p.date)}` + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
   if (p.type === 'task') return `Tarea <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.star ? ', importante' : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
-  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}. Compartido`;
-  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>. Compartido`;
+  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}${p.acct ? `, ${p.acct}` : ''}. Compartido`;
+  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>, ${L.INCOME[p.cat].name.toLowerCase()}${p.acct ? `, ${p.acct}` : ''}. Compartido`;
   if (p.type === 'shopping') return `Lista del súper: <b>${esc(p.items.join(', '))}</b>. Compartida`;
   return 'Nota nueva. Solo la ves vos';
 }
@@ -200,7 +200,7 @@ function capture(text, spoken) {
   else if (p.type === 'alert') { const { type, ...a } = p; c = 'alerts'; ids = [put(c, { ...a, who: '' }).id]; msg = `Alerta anotada para ${relDate(p.date)}.`; }
   else if (p.type === 'shopping') { c = 'shop'; ids = p.items.map(x => put(c, { text: x, done: false }).id); msg = 'Agregado a la lista del súper.'; }
   else if (p.type === 'note') { c = 'notes'; ids = [put(c, { text: p.text }).id]; msg = 'Nota guardada.'; }
-  else { c = 'moves'; ids = [put(c, { who: S.data.me, kind: p.type === 'expense' ? 'out' : 'in', amount: p.amount, cat: p.cat, note: p.note, date: today() }).id]; msg = `${p.type === 'expense' ? 'Gasto' : 'Ingreso'} de ${money(p.amount)} anotado.`; }
+  else { c = 'moves'; ids = [put(c, { who: S.data.me, kind: p.type === 'expense' ? 'out' : 'in', amount: p.amount, cat: learned(p.type === 'expense' ? 'out' : 'in', p.note) || p.cat, acct: p.acct, note: p.note, date: today() }).id]; msg = `${p.type === 'expense' ? 'Gasto' : 'Ingreso'} de ${money(p.amount)} anotado.`; }
   UI.draft = ''; commit(); if (!spoken) $('#cap')?.focus();
   toast(msg, 'Deshacer', () => { ids.forEach(id => put(c, { id, deleted: true })); commit(); });
 }
@@ -345,25 +345,61 @@ function vHabits() {
 }
 
 /* ---------- Plata ---------- */
-const isRefund = m => m.kind === 'in' && !!m.cat; // un reembolso resta en su categoría, no es un ingreso
+const isRefund = m => m.kind === 'in' && !!L.CATS[m.cat]; // la devolución de un gasto resta en su categoría, no es un ingreso
 const cents = n => Math.round(n * 100) / 100;
+const NOPAY = 'Sin indicar';
+const payOf = m => L.payName(m.acct) || NOPAY;
+const sideOf = m => m.kind === 'out' || isRefund(m) ? 'out' : 'in';
+const catOf = m => sideOf(m) === 'out' ? (L.CATS[m.cat] ? m.cat : 'otros') : L.INCOME[m.cat] ? m.cat : L.guessIn(m.note);
+const catName = (side, id) => (side === 'in' ? L.INCOME : L.CATS)[id].name;
+const total = ms => cents(ms.reduce((s, m) => s + (isRefund(m) ? -m.amount : m.amount), 0));
+const signed = n => `${n < 0 ? '−' : ''}${money(Math.abs(n))}`;
+/* agrupa y ordena de mayor a menor */
+function groups(ms, key) { const g = new Map(); for (const m of ms) { const k = key(m); g.has(k) ? g.get(k).push(m) : g.set(k, [m]); } return [...g].map(([id, ms]) => ({ id, ms, sum: total(ms) })).sort((a, b) => b.sum - a.sum); }
+const payOrder = (a, b) => { const o = x => x.id === NOPAY ? 99 : (L.PAY.indexOf(x.id) + 1) || 50; return o(a) - o(b); };
+/* categoría aprendida para ese comercio o persona */
+const learnKey = (kind, note) => (kind === 'in' ? 'k|+' : 'k|') + L.merchantKey(note);
+const learned = (kind, note) => { const v = L.merchantKey(note) && mark(learnKey(kind, note)); return v && (L.CATS[v] || (kind === 'in' && L.INCOME[v])) ? v : ''; };
+const catOptions = (list, sel, pre = '') => Object.entries(list).map(([k, c]) => `<option value="${pre}${k}" ${k === sel ? 'selected' : ''}>${c.name}</option>`).join('');
+const payOptions = sel => { const names = [...new Set([...L.PAY, ...all('moves').map(m => L.payName(m.acct)), L.payName(sel)])].filter(Boolean); return `<option value="">${NOPAY}</option>${names.map(n => `<option ${n === L.payName(sel) ? 'selected' : ''}>${esc(n)}</option>`).join('')}`; };
+function periodMoves() {
+  const who = together() ? UI.payer : '';
+  return all('moves').filter(m => m.date.startsWith(UI.month) && (!who || (who === 'priv' ? m.priv : m.who === who && !m.priv))).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+}
+const periodName = () => { const [y, mo] = UI.month.split('-'); return mo ? `${cap(L.MONTHS[mo - 1])} ${y}` : `Todo ${y}`; };
+const moveRow = m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : catName('out', catOf(m))))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[relDate(m.date), (isRefund(m) ? 'Devolución, ' : '') + catName(sideOf(m), catOf(m)), m.acct && esc(payOf(m)), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`;
+function catBars(side, ms, all) {
+  const caps = side === 'out' && UI.month.length === 7 && !(together() && UI.payer);
+  const cats = groups(ms, catOf).map(g => ({ ...g, cap: (caps && mark(`b|${g.id}`)) || 0 }));
+  if (caps) for (const id in L.CATS) if (mark(`b|${id}`) && !cats.some(c => c.id === id)) cats.push({ id, ms: [], sum: 0, cap: mark(`b|${id}`) });
+  const max = Math.max(1, ...cats.map(c => Math.max(c.sum, c.cap)));
+  return `<div class="cats">${cats.map(c => { const over = c.cap && c.sum > c.cap, pct = all > 0 && c.sum > 0 ? Math.round(c.sum / all * 100) : 0, pays = groups(c.ms, payOf).sort(payOrder);
+    return `<button class="cat" ${act('split', { k: side, v: c.id })}><span>${catName(side, c.id)} <small>${pct} %</small>${icon('right')}</span><b>${signed(c.sum)}${c.cap ? `<small> de ${money(c.cap)}</small>` : ''}</b>
+      <span class="bar ${over ? 'over' : ''}"><i style="width:${Math.max(0, c.sum) / max * 100}%"></i>${c.cap ? `<u style="left:${c.cap / max * 100}%"></u>` : ''}</span>
+      ${pays.length ? `<small>${pays.map(p => `${esc(p.id)} ${signed(p.sum)}`).join(', ')}</small>` : ''}${over ? `<small class="late">Se pasaron por ${money(cents(c.sum - c.cap))}</small>` : ''}</button>`; }).join('')}</div>`;
+}
 function vMoney() {
-  const yearly = UI.month.length === 4, who = together() ? UI.payer : '';
-  const ms = all('moves').filter(m => m.date.startsWith(UI.month) && (!who || (who === 'priv' ? m.priv : m.who === who && !m.priv))).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
-  const sum = f => cents(ms.filter(f).reduce((s, m) => s + m.amount, 0));
-  const inn = sum(m => m.kind === 'in' && !isRefund(m)), out = cents(sum(m => m.kind === 'out') - sum(isRefund));
-  const cats = Object.entries(L.CATS).map(([id, c]) => ({ id, name: c.name, spent: cents(sum(m => m.kind === 'out' && m.cat === id) - sum(m => isRefund(m) && m.cat === id)), cap: (!yearly && !who && mark(`b|${id}`)) || 0 })).filter(c => c.spent > 0 || c.cap).sort((a, b) => b.spent - a.spent);
-  const max = Math.max(1, ...cats.map(c => Math.max(c.spent, c.cap)));
-  const [y, mo] = UI.month.split('-'), shown = UI.allMoves ? ms : ms.slice(0, 40);
-  return `${head('Plata', stepper('month', yearly ? `Todo ${y}` : `${cap(L.MONTHS[mo - 1])} ${y}`, UI.month !== today().slice(0, 7) ? 'Este mes' : '') + `<button class="link" ${act('span')}>${yearly ? 'Ver por mes' : 'Ver el año'}</button>`)}
+  const ms = periodMoves(), ins = ms.filter(m => sideOf(m) === 'in'), outs = ms.filter(m => sideOf(m) === 'out'), inn = total(ins), out = total(outs), yearly = UI.month.length === 4;
+  const shown = UI.allMoves ? ms : ms.slice(0, 40), pays = groups(ms, payOf).sort(payOrder), anyCap = Object.keys(L.CATS).some(k => mark(`b|${k}`)) && !yearly;
+  return `${head('Plata', stepper('month', periodName(), UI.month !== today().slice(0, 7) ? 'Este mes' : '') + `<button class="link" ${act('span')}>${yearly ? 'Ver por mes' : 'Ver el año'}</button>`)}
   <div class="sums"><div class="big"><span>${inn - out < 0 ? 'Se pasaron por' : 'Queda'}</span><b>${money(Math.abs(cents(inn - out)))}</b></div><div><span>Entró</span><b>${money(inn)}</b></div><div><span>Salió</span><b>${money(out)}</b></div></div>
   <div class="btns tools"><button class="btn primary" ${act('move-edit')}>Anotar movimiento</button><label class="btn">${icon('clip')}Cargar extracto<input type="file" id="statement" class="sr" accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv"></label>
     ${together() ? `<select id="payer" aria-label="De quién">${[['', 'De todos'], ...people().map(p => [p.id, 'De ' + p.name]), ['priv', 'Solo lo privado mío']].map(([v, n]) => `<option value="${esc(v)}" ${v === UI.payer ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}</div>
-  <div class="cols"><section class="panel"><div class="sh"><h2>En qué se fue</h2><button class="link" ${act('budget')}>Presupuesto</button></div>
-    ${cats.length ? `<div class="cats">${cats.map(c => { const over = c.cap && c.spent > c.cap, pct = out > 0 ? Math.round(c.spent / out * 100) : 0; return `<div class="cat" title="${esc(`${c.name}: ${money(c.spent)}, ${pct} % de lo gastado`)}"><span>${c.name} <small>${pct} %</small></span><b>${money(c.spent)}${c.cap ? `<small> de ${money(c.cap)}</small>` : ''}</b>
-      <div class="bar ${over ? 'over' : ''}"><i style="width:${c.spent / max * 100}%"></i>${c.cap ? `<u style="left:${c.cap / max * 100}%"></u>` : ''}</div>${over ? `<small class="late">Se pasaron por ${money(cents(c.spent - c.cap))}</small>` : ''}</div>`; }).join('')}</div>`
-      : empty('Cuando anotes gastos o cargues un extracto, vas a ver acá en qué se va la plata.')}</section>
-  <section class="panel"><h2>Movimientos</h2>${ms.length ? `<ul class="plain">${shown.map(m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : L.CATS[m.cat]?.name))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[relDate(m.date), isRefund(m) ? 'reembolso' : m.kind === 'out' && L.CATS[m.cat]?.name, esc(m.acct), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`).join('')}</ul>${ms.length > shown.length ? `<button class="link" ${act('all-moves')}>Ver los ${ms.length}</button>` : ''}` : '<p class="mute">Todavía no hay movimientos.</p>'}</section></div>`;
+  <div class="cols even"><section class="panel"><h2>De dónde entró</h2>${ins.length ? catBars('in', ins, inn) : '<p class="mute">No hay ingresos anotados en este período.</p>'}</section>
+  <section class="panel"><div class="sh"><h2>En qué se fue</h2><button class="link" ${act('budget')}>Presupuesto</button></div>${outs.length || anyCap ? catBars('out', outs, out) : '<p class="mute">No hay gastos anotados en este período.</p>'}</section></div>
+  ${ms.length ? `<div class="cols even"><section class="panel"><h2>Por modo</h2><div class="pays"><div class="pay pay-h" aria-hidden="true"><span></span><span>Entró</span><span>Salió</span></div>${pays.map(p => { const i = total(p.ms.filter(m => sideOf(m) === 'in')), o = total(p.ms.filter(m => sideOf(m) === 'out')); return `<button class="pay" ${act('split', { k: 'pay', v: p.id })}><b>${esc(p.id)}${icon('right')}</b><span class="in"><span class="sr">Entró </span>${i ? '+' + money(i) : '0'}</span><span><span class="sr">Salió </span>${o ? (o > 0 ? '−' : '+') + money(Math.abs(o)) : '0'}</span></button>`; }).join('')}</div></section>
+  <section class="panel"><h2>Movimientos</h2><ul class="plain">${shown.map(moveRow).join('')}</ul>${ms.length > shown.length ? `<button class="link" ${act('all-moves')}>Ver los ${ms.length}</button>` : ''}</section></div>` : ''}`;
+}
+/* desglose de una categoría o de un modo, del período que se está mirando */
+function split(k, v) {
+  const ms = periodMoves().filter(m => k === 'pay' ? payOf(m) === v : sideOf(m) === k && catOf(m) === v), sum = total(ms);
+  const bars = (title, gs) => { const max = Math.max(1, ...gs.map(g => g.sum)); return gs.length ? `<section><h3>${title}</h3><div class="cats">${gs.map(g => `<div class="cat"><span>${esc(g.name ?? g.id)}${g.ms.length > 1 ? ` <small>${g.ms.length} veces</small>` : ''}</span><b>${signed(g.sum)}</b><span class="bar"><i style="width:${Math.max(0, g.sum) / max * 100}%"></i></span></div>`).join('')}</div></section>` : ''; };
+  const byName = ms => { const gs = groups(ms, m => L.merchantKey(m.note)).map(g => ({ ...g, name: g.ms[0].note.replace(/\s*\(.*?\)\s*$/, '') || 'Sin detalle' })), rest = gs.slice(8); return rest.length > 1 ? [...gs.slice(0, 8), { name: `Otros ${rest.length}`, ms: [], sum: cents(rest.reduce((s, g) => s + g.sum, 0)) }] : gs; };
+  const side = s => ms.filter(m => sideOf(m) === s), cats = s => groups(side(s), catOf).map(g => ({ ...g, name: catName(s, g.id) }));
+  openSheet(k === 'pay' ? esc(v) : catName(k, v), `<p class="mute">${periodName()}, ${plural(ms.length, 'movimiento', 'movimientos')}</p>
+    ${k === 'pay' ? `<div class="sums"><div><span>Entró</span><b>${money(total(side('in')))}</b></div><div><span>Salió</span><b>${signed(total(side('out')))}</b></div></div>` : `<div class="sums"><div class="big"><b>${signed(sum)}</b></div></div>`}
+    <div class="split">${k === 'pay' ? bars('De dónde entró', cats('in')) + bars('En qué se fue', cats('out')) : bars('Por modo', groups(ms, payOf).sort(payOrder)) + bars(k === 'in' ? 'De quién' : 'Dónde', byName(ms))}
+    ${ms.length ? `<section><h3>Movimientos</h3><ul class="plain">${ms.map(moveRow).join('')}</ul></section>` : '<p class="mute">No hay movimientos en este período.</p>'}</div>`);
 }
 /* número fijo para cada movimiento, así cargar dos veces el mismo extracto no lo duplica */
 function hash(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
@@ -374,25 +410,30 @@ async function loadStatement(file) {
   if (!r.moves.length) return toast('No encontré movimientos con fecha e importe. Probá bajarlo del banco en CSV o Excel.');
   const seen = {}, mine = S.data.moves.filter(m => !m.deleted);
   const ms = r.moves.sort((a, b) => a.date.localeCompare(b.date)).map(m => {
-    const base = [m.acct || r.acct, m.date, m.amount, m.kind, B.merchantKey(m.note)].join('|'); seen[base] = (seen[base] || 0) + 1;
-    const id = 'ext-' + hash(base + '|' + seen[base]), known = mark('k|' + B.merchantKey(m.note));
-    if (known && m.kind === 'out' && !m.sure && L.CATS[known]) m.cat = known;
-    const dup = mine.some(x => x.id === id) ? 'Ya está cargado' : mine.some(x => !x.id.startsWith('ext-') && x.amount === m.amount && x.kind === m.kind && Math.abs(L.daysBetween(x.date, m.date)) <= 2) ? 'Parece que ya lo anotaste' : m.own ? 'Traspaso entre cuentas propias' : '';
+    const base = [m.acct || r.acct, m.date, m.amount, m.kind, L.merchantKey(m.note)].join('|'); seen[base] = (seen[base] || 0) + 1;
+    const id = 'ext-' + hash(base + '|' + seen[base]), known = learned(m.kind, m.note);
+    if (known && !m.sure && !isRefund(m)) m.cat = known;
+    // lo cargado antes sin categoría de ingreso se puede completar volviendo a cargar el archivo
+    const old = mine.find(x => x.id === id), fill = !!old && m.sure && m.kind === 'in' && old.kind === 'in' && !old.cat;
+    if (fill) return { ...m, id, fill, info: 'Ya está cargado, se le agrega la categoría' };
+    const dup = old ? 'Ya está cargado' : mine.some(x => !x.id.startsWith('ext-') && x.amount === m.amount && x.kind === m.kind && Math.abs(L.daysBetween(x.date, m.date)) <= 2) ? 'Parece que ya lo anotaste' : m.own ? 'Traspaso entre cuentas propias' : '';
     return { ...m, id, dup };
   });
   const tot = k => money(cents(ms.filter(m => m.kind === k).reduce((s, m) => s + m.amount, 0)));
-  const opts = sel => Object.entries(L.CATS).map(([k, c]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${c.name}</option>`).join('');
+  // o: gasto, i: ingreso, r: devolución de un gasto
+  const opts = m => { const g = (n, h) => `<optgroup label="${n}">${h}</optgroup>`, out = g('Gasto', catOptions(L.CATS, m.kind === 'out' && m.cat, 'o:')), inn = g('Ingreso', catOptions(L.INCOME, m.kind === 'in' && m.cat, 'i:')), back = g('Devolución de un gasto', catOptions(L.CATS, m.kind === 'in' && m.cat, 'r:')); return m.kind === 'out' ? out + inn : inn + back + (r.unsure ? out : ''); };
   openSheet('Revisá el extracto', `<p>${plural(ms.length, 'movimiento', 'movimientos')}: salió ${tot('out')} y entró ${tot('in')}. Compará esos totales con los del banco y corregí las categorías que hagan falta.</p>
     ${r.unsure ? '<p class="late">El archivo no aclara qué es gasto y qué es ingreso. Revisalos uno por uno.</p>' : ''}
-    <div class="two">${field('Cuenta', `<input name="acct" value="${esc(r.acct)}" maxlength="30" placeholder="Fineco">`)}${whoSelect({}, S.data.me, 'De quién')}</div>
-    <div class="evs">${ms.map((m, i) => `<div class="mv"><label class="check"><input type="checkbox" name="mv" value="${i}" ${m.dup ? '' : 'checked'}><span><b>${esc(m.note || 'Sin detalle')}</b><small>${relDate(m.date)}${m.dup ? '. ' + m.dup : ''}</small></span></label>
-      <div><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b><select name="c${i}" aria-label="Categoría de ${esc(m.note)}"><option value="in" ${m.kind === 'in' && !m.cat ? 'selected' : ''}>Ingreso</option>${opts(m.cat)}</select></div></div>`).join('')}</div>`, f => {
+    <div class="two">${field('Modo', `<select name="acct">${payOptions(r.acct)}</select>`)}${whoSelect({}, S.data.me, 'De quién')}</div>
+    <div class="evs">${ms.map((m, i) => `<div class="mv"><label class="check"><input type="checkbox" name="mv" value="${i}" ${m.dup ? '' : 'checked'}><span><b>${esc(m.note || 'Sin detalle')}</b><small>${relDate(m.date)}${m.acct ? ', ' + esc(L.payName(m.acct)) : ''}${m.dup || m.info ? '. ' + (m.dup || m.info) : ''}</small></span></label>
+      <div><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b><select name="c${i}" aria-label="Categoría de ${esc(m.note)}">${opts(m)}</select></div></div>`).join('')}</div>`, f => {
     const pick = f.getAll('mv').map(Number); if (!pick.length) throw new Error('Marcá al menos un movimiento.');
     const who = f.get('who'), acct = f.get('acct').trim();
     for (const i of pick) {
-      const m = ms[i], c = f.get('c' + i), kind = c === 'in' ? 'in' : m.kind === 'in' && !m.cat ? 'out' : m.kind;
-      if (kind === 'out' && (m.sure || c !== m.cat)) setMark('k|' + B.merchantKey(m.note), c); // aprendo la categoría de ese comercio
-      put('moves', { id: m.id, kind, amount: m.amount, note: m.note, date: m.date, cat: c === 'in' ? '' : c, acct: m.acct || acct, who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
+      const m = ms[i], [how, c] = f.get('c' + i).split(':'), kind = how === 'o' ? 'out' : 'in';
+      if (L.merchantKey(m.note) && (m.sure ? how !== 'r' : c !== m.cat)) setMark(learnKey(kind, m.note), c); // aprendo la categoría de ese comercio o persona
+      if (m.fill) { put('moves', { id: m.id, kind, cat: c }); continue; }
+      put('moves', { id: m.id, kind, amount: m.amount, note: m.note, date: m.date, cat: c, acct: L.payName(m.acct || acct), who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
     }
     UI.month = ms[pick[pick.length - 1]].date.slice(0, 7); commit(); toast(`${plural(pick.length, 'movimiento cargado', 'movimientos cargados')}.`);
   });
@@ -562,9 +603,16 @@ const editMove = (m = { kind: 'out' }) => openSheet(m.id ? 'Editar movimiento' :
   <div class="seg"><label><input type="radio" name="kind" value="out" ${m.kind === 'out' ? 'checked' : ''}><span>Gasto</span></label><label><input type="radio" name="kind" value="in" ${m.kind === 'in' ? 'checked' : ''}><span>Ingreso</span></label></div>
   <div class="two">${field(`Cuánto (${esc(currency())})`, `<input name="amount" inputmode="decimal" autocomplete="off" value="${m.amount ? String(m.amount).replace('.', ',') : ''}">`)}${field('Día', `<input type="date" name="date" value="${esc(m.date || today())}">`)}</div>
   ${field('Detalle', `<input name="note" value="${esc(m.note)}" maxlength="120">`)}
-  <div class="only-out">${field('Categoría', `<select name="cat"><option value="">Según el detalle</option>${Object.entries(L.CATS).map(([k, c]) => `<option value="${k}" ${k === m.cat ? 'selected' : ''}>${c.name}</option>`).join('')}</select>`)}</div>${whoSelect(m, S.data.me, 'De quién')}`, f => {
+  <div class="only-out">${field('En qué', `<select name="cat"><option value="">Según el detalle</option>${catOptions(L.CATS, m.kind === 'out' && m.cat)}</select>`)}</div>
+  <div class="only-in">${field('De dónde viene', `<select name="icat"><option value="">Según el detalle</option><optgroup label="Ingreso">${catOptions(L.INCOME, m.kind === 'in' && m.cat)}</optgroup><optgroup label="Devolución de un gasto">${catOptions(L.CATS, m.kind === 'in' && m.cat)}</optgroup></select>`)}</div>
+  <div class="two">${field('Modo', `<select name="acct">${payOptions(m.acct)}</select>`)}${whoSelect(m, S.data.me, 'De quién')}</div>`, f => {
   const amount = L.parseAmount(f.get('amount')), note = f.get('note').trim(), kind = f.get('kind'); if (!(amount > 0)) throw new Error('Poné un importe mayor a cero.');
-  putWho('moves', m, { kind, amount, note, date: f.get('date') || today(), cat: kind === 'out' ? f.get('cat') || L.guessCat(note) : m.kind === 'in' ? m.cat || '' : '' }, f.get('who')); commit();
+  const chosen = f.get(kind === 'out' ? 'cat' : 'icat'), cat = chosen || learned(kind, note) || (kind === 'out' ? L.guessCat(note) : L.guessIn(note)), picked = !!chosen && chosen !== m.cat;
+  putWho('moves', m, { kind, amount, note, date: f.get('date') || today(), cat, acct: f.get('acct') }, f.get('who'));
+  const key = L.merchantKey(note), same = picked && key ? all('moves').filter(x => x.kind === kind && x.cat !== cat && !isRefund(x) && L.merchantKey(x.note) === key) : [];
+  if (picked && key) setMark(learnKey(kind, note), cat);
+  commit();
+  if (same.length) toast(`Hay ${same.length} más de «${note}».`, 'Cambiarlos también', () => { same.forEach(x => put('moves', { id: x.id, cat })); commit(); toast('Listo, quedaron en la misma categoría.'); });
 }, delBtn('moves', m.id, 'El movimiento'));
 
 const editBudget = () => openSheet('Presupuesto por mes', `<p class="mute">Dejá vacías las que no quieras limitar.</p>${Object.entries(L.CATS).map(([k, c]) => field(c.name, `<input name="${k}" inputmode="decimal" value="${mark(`b|${k}`) ? String(mark(`b|${k}`)).replace('.', ',') : ''}">`)).join('')}`, f => {
@@ -668,6 +716,7 @@ const ACTIONS = {
   'alert-edit': d => editAlert(d.id && find('alerts', d.id) || undefined),
   'alert-ok': d => { const k = `x|${d.id}|${today()}`; setMark(k, true); commit(); toast('Alerta lista.', 'Deshacer', () => { setMark(k, false); commit(); }); },
   span: () => { UI.month = UI.month.length === 4 ? (today().startsWith(UI.month) ? today().slice(0, 7) : UI.month + '-12') : UI.month.slice(0, 4); render(true); },
+  split: d => split(d.k, d.v),
   'all-moves': () => { UI.allMoves = true; render(true); },
   'note-edit': d => editNote(d.id && find('notes', d.id) || undefined),
   'date-edit': d => editDate(d.id && find('dates', d.id) || undefined),

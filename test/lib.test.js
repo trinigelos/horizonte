@@ -24,7 +24,10 @@ test('captura: tareas con fecha y hora', () => {
 test('captura: plata, compras y notas', () => {
   task('gasté 12,50 en el super', { type: 'expense', amount: 12.5, cat: 'super', note: 'Super' });
   task('pagué €30 de luz', { type: 'expense', amount: 30, cat: 'casa', note: 'Luz' });
-  task('cobré 1.200 sueldo', { type: 'income', amount: 1200, note: 'Sueldo' });
+  task('cobré 1.200 sueldo', { type: 'income', amount: 1200, note: 'Sueldo', cat: 'i-sueldo', acct: '' });
+  task('cobré 30 de medialunas en efectivo', { type: 'income', amount: 30, note: 'Medialunas', cat: 'i-ventas', acct: 'Efectivo' });
+  task('gasté 12 con revolut en el súper', { type: 'expense', amount: 12, note: 'Súper', cat: 'super', acct: 'Revolut' });
+  task('gasté 12 en el súper por N26.', { type: 'expense', amount: 12, cat: 'super', acct: 'N26' });
   assert.deepEqual(p('comprar leche, pan y huevos').items, ['Leche', 'Pan', 'Huevos']);
   task('nota: el wifi es rojo', { type: 'note', text: 'el wifi es rojo' });
   assert.equal(p('   '), null);
