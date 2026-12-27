@@ -80,6 +80,24 @@ export function payName(s) {
 const PAY_RX = /(?:^|\s)(?:(?:en|con|por|de|a|al)\s+)?(efectivo|cash|fineco|n26|revolut|paypal)(?=$|[\s.,;])/i;
 export const merchantKey = s => norm(s).replace(/\(.*?\)/g, ' ').replace(/[\d*#./,:-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
+/* ---------- traspasos: plata que pasa entre cuentas de la casa; no es gasto ni ingreso ---------- */
+const FEE = /\b(fee|plan|premium|metal|abbonamento|canone|comision|commissione|cuota)\b/;
+const BANKS = '(?:revolut|n26|fineco(?:bank)?)';
+const OWN = new RegExp(['giroconto', 'top.?up', 'ricarica (?:conto|da|di|con|tramite|apple|google)', 'traspaso', 'entre cuentas', `(?:bonifico|transfer|trasferimento|transferencia|payment|pagamento|retiro|prelievo)\\b.{0,25}\\b${BANKS}\\b`, `^${BANKS}\\b`,
+  '(?:bonifico|transfer|trasferimento|transferencia|retiro|deposito|versamento|aggiunta)\\b.{0,25}\\bpaypal\\b', 'bank deposit to pp', 'general withdrawal', 'transfer to bank', '(?:trasferimento|transferencia|retiro|prelievo).{0,20}(?:conto|cuenta) bancari'].join('|'));
+export const looksOwn = text => { const t = norm(text); return OWN.test(t) && !FEE.test(t); };
+/* nombres: lista de nombres completos; tienen que estar todas las palabras, en cualquier orden */
+export function isNamed(text, names) {
+  const words = norm(text).split(/[^a-z0-9]+/);
+  return names.some(n => { const ws = norm(n).split(/[^a-z0-9]+/).filter(Boolean); return !!ws.length && ws.join('').length > 3 && ws.every(w => words.some(x => x === w || (ws.length === 1 && x.startsWith(w)))); });
+}
+/* la otra punta de un traspaso: mismo importe, sentido contrario, otra cuenta, hasta 3 días; solo si hay una única candidata */
+export function otherEnd(m, list) {
+  const place = x => `${norm(payName(x.acct))}|${x.who || ''}`;
+  const cs = list.filter(x => x !== m && x.id !== m.id && x.kind !== m.kind && x.amount === m.amount && x.acct && m.acct && place(x) !== place(m) && Math.abs(daysBetween(x.date, m.date)) <= 3);
+  return cs.some(x => x.own) || cs.length !== 1 ? null : cs[0];
+}
+
 /* "1.250,50", "1250.5" y "1,250.50" → número */
 export function parseAmount(s) {
   s = String(s).replace(/[^\d.,]/g, '');

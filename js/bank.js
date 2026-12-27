@@ -1,6 +1,6 @@
 /* Lee movimientos de extractos: tablas (CSV y Excel) y PDF. Todo pasa en el dispositivo; el archivo no se guarda.
    Devuelve { moves: [{ date, amount, kind: 'in'|'out', note, detail, cat, acct, own }], acct, unsure }. */
-import { CATS, guessCat, guessIn, merchantKey, norm, pad } from './lib.js';
+import { CATS, guessCat, guessIn, looksOwn, merchantKey, norm, pad } from './lib.js';
 
 const MONTHS = ['gen|ene|jan', 'feb', 'mar', 'apr|abr', 'mag|may', 'giu|jun', 'lug|jul', 'ago|aug', 'set|sep', 'ott|oct|okt', 'nov', 'dic|dec|dez'].map(m => m.split('|'));
 const DATE = /(?<![\d./-])(\d{4})-(\d{2})-(\d{2})(?!\d)|(?<![\d./-])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?![\d])|(?<!\d)(\d{1,2})\.?\s+(\p{L}{3,10})\.?,?\s+(\d{4})|(?<!\p{L})(\p{L}{3,9})\s+(\d{1,2}),\s+(\d{4})/u;
@@ -21,8 +21,6 @@ export function readAmount(v) {
   return isFinite(x) ? (neg ? -x : x) : null;
 }
 
-/* traspasos entre cuentas propias: no son gasto ni ingreso */
-const OWN = /giroconto|top.?up|ricarica (?:conto|da|di|con|tramite|apple|google)|traspaso|entre cuentas|(?:bonifico|transfer|trasferimento|transferencia|payment|pagamento)\b.{0,25}\b(?:revolut|n26|fineco|paypal)\b|^(?:revolut|n26|fineco(?:bank)?)\b/i;
 const ACCOUNTS = [['Revolut', /revolut/i], ['N26', /\bn26\b/i], ['Fineco', /fineco/i], ['PayPal', /paypal/i]];
 export function findAccount(text, file = '') {
   const byFile = ACCOUNTS.find(([, r]) => r.test(file)); if (byFile) return byFile[0];
@@ -34,7 +32,7 @@ const inByName = (type, note) => { const g = guessIn(note), n = norm(type); retu
 function move(date, signed, note, extra = {}) {
   note = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const detail = [note, extra.detail].filter(Boolean).join(' ');
-  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: OWN.test(detail), cat: signed < 0 ? extra.cat || guessCat(detail) : guessIn(detail) };
+  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: looksOwn(detail), cat: signed < 0 ? extra.cat || guessCat(detail) : guessIn(detail) };
 }
 
 /* ---------- tablas ---------- */

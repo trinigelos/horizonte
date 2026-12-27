@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -90,6 +90,14 @@ test('qué cocinar con lo que hay', () => {
   const ideas = dishIdeas([{ name: 'Tarta', ing: ['Acelga', 'Tapa de tarta'] }, { name: 'Tortilla', ing: ['Huevos', 'Papas'] }, { name: 'Pasta', ing: ['Fideos', 'Tomate', 'Queso'] }], ['huevo', 'papa', 'fideos'].map(text => ({ text })));
   assert.deepEqual(ideas.map(i => [i.dish.name, i.missing.length]), [['Tortilla', 0], ['Pasta', 2], ['Tarta', 2]]);
   assert.deepEqual(splitItems('leche, pan;  huevos\n'), ['Leche', 'Pan', 'Huevos']); assert.ok(isCold('Queso rallado')); assert.ok(!isCold('Arroz'));
+});
+test('traspasos entre cuentas y entre ustedes', () => {
+  for (const s of ['Bonifico verso N26', 'Top-up by *1234', 'Revolut**5678*', 'Giroconto', 'Trasferimento a PayPal', 'Trasferimento sul conto bancario', 'Transferencia a Revolut']) assert.ok(looksOwn(s), s);
+  for (const s of ['PayPal *Shein', 'Pagamento PayPal Netflix', 'Addebito SEPA PayPal Europe', 'Revolut Premium plan fee', 'Comisión PayPal', 'Esselunga', 'Bonifico da Laura Bianchi']) assert.ok(!looksOwn(s), s);
+  const names = ['Ana Pérez', 'Juan Gómez'];
+  assert.ok(isNamed('BONIFICO DA GOMEZ JUAN MARIA', names)); assert.ok(isNamed('To Ana Perez', names)); assert.ok(!isNamed('Juan Rossi', names)); assert.ok(!isNamed('Analia Perez', names)); assert.ok(isNamed('Anabela Ruiz', ['Anab'])); assert.ok(!isNamed('algo', []));
+  const a = { id: 1, kind: 'out', amount: 100, acct: 'Fineco', date: T, own: true }, z = { id: 2, kind: 'in', amount: 100, acct: 'N26', date: '2026-12-28' };
+  assert.equal(otherEnd(a, [a, z]), z); assert.equal(otherEnd(a, [a, z, { ...z, id: 3 }]), null); assert.equal(otherEnd(a, [a, { ...z, acct: 'Fineco' }]), null); assert.equal(otherEnd(a, [a, z, { ...z, id: 4, own: true }]), null); assert.equal(otherEnd(a, [a, { ...z, date: '2027-01-05' }]), null);
 });
 test('alertas del día', () => {
   task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });
