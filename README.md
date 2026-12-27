@@ -8,6 +8,7 @@ Es una página estática, sin servidor ni dependencias.
 En la rama `datos` de este repo, siempre cifrados (AES-GCM):
 
 - `casa.enc.json`: lo compartido (calendario, fechas, casa, súper y comidas).
+- `adjunto-*.enc.json`: las imágenes y PDF de la agenda, también compartidos.
 - `persona-*.enc.json`: la parte privada de cada persona, cifrada con su contraseña (PBKDF2).
 
 Si se olvida una contraseña, se puede elegir otra con el código de recuperación (Ajustes). Sin contraseña ni código, esa parte no se puede abrir. Desde Ajustes se puede descargar una copia.

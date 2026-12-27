@@ -22,6 +22,7 @@ async function mock(req, path) {
     if (!name) return gh.branch ? [200, Object.entries(gh.files).map(([name, f]) => ({ name, sha: f.sha }))] : [404, {}];
     if (req.method === 'GET') return f ? [200, { sha: f.sha, encoding: 'base64', content: f.content }] : [404, {}];
     const b = JSON.parse(body);
+    if (req.method === 'DELETE') { delete gh.files[name]; return [200, {}]; }
     if (!gh.branch) return [404, {}];
     if (f && !b.sha) return [422, {}];
     if (f && b.sha !== f.sha) return [409, {}];

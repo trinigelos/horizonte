@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -72,6 +72,11 @@ test('código de recuperación', () => {
   assert.equal(cleanCode(' ' + code.toLowerCase().replace(/-/g, ' ')), cleanCode(code));
   assert.equal(merge({ rec: 'a' }, {}).rec, 'a'); assert.equal(merge({ rec: 'a' }, { rec: 'b' }).rec, 'b');
   assert.equal(part({ rec: 'a' }, 'casa').rec, undefined); assert.equal(join(part({ rec: 'a' }, 'priv'), {}).rec, 'a');
+});
+test('horarios de un adjunto caen en su semana', () => {
+  const M = '2027-01-04', d = s => parseInWeek(s, M)?.date;
+  assert.equal(d('lunes 19hs entrenamiento'), '2027-01-04'); assert.equal(d('sábado 15:30 partido'), '2027-01-09'); assert.equal(d('domingo descanso'), '2027-01-10');
+  assert.equal(d('6/1 gimnasio'), '2027-01-06'); assert.equal(d('20/1 gimnasio'), undefined); assert.equal(d('entrenamiento 19hs'), undefined); assert.equal(d('hoy partido'), undefined);
 });
 test('limpiezas de la casa', () => {
   const w = { freq: 'weekly', day: 4 }; // jueves

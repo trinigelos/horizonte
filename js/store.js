@@ -1,6 +1,7 @@
 /* Guardado en la rama "datos" del repo, a través de la API de GitHub. Hay dos tipos de archivo, siempre cifrados (AES-GCM):
    - casa.enc.json: lo compartido. Su clave es al azar y viaja adentro de la parte privada de cada persona.
    - persona-*.enc.json: lo privado de cada uno. Su clave sale de la contraseña de esa persona (PBKDF2).
+   - adjunto-*.enc.json: imágenes y PDF compartidos, con la misma clave que la casa.
    En este dispositivo queda una copia de los dos, también cifrada. */
 import { merge, normalize, part, join, uid, makeCode, cleanCode } from './lib.js';
 
@@ -205,6 +206,48 @@ export function lock() {
   hooks.lock();
 }
 
+/* ---------- adjuntos ---------- */
+const attach = id => `adjunto-${id}.enc.json`, LOCAL_FILES = 'hz-adjuntos';
+const localFiles = async () => { try { return await caches.open(LOCAL_FILES); } catch { return null; } };
+export async function uploadFile(bytes) {
+  const id = uid(), key = await casaKey(), iv = crypto.getRandomValues(new Uint8Array(12));
+  const env = JSON.stringify({ app: 'horizonte', v: 1, iv: b64(iv), ct: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes)) });
+  try {
+    await ensureBranch();
+    const body = JSON.stringify({ message: 'Guardar adjunto (cifrado)', content: btoa(env), branch: BRANCH });
+    for (let i = 0; ; i++) {
+      const r = await gh(`${repoPath()}/contents/${attach(id)}`, { method: 'PUT', body });
+      if (r.ok) break;
+      if (r.status !== 409 || i === 4) throw httpError(r); // 409: justo se estaba guardando otra cosa
+      await new Promise(ok => setTimeout(ok, 400 * (i + 1)));
+    }
+  } catch (e) { throw offline(e); }
+  (await localFiles())?.put(attach(id), new Response(env));
+  return id;
+}
+export async function readFile(id) {
+  const store = await localFiles(), hit = await store?.match(attach(id));
+  let env = hit && await hit.json();
+  if (!env) {
+    let rem; try { rem = await remoteGet(attach(id)); } catch (e) { throw offline(e); }
+    if (!rem) throw new Error('El archivo ya no está en GitHub.');
+    env = rem.env; store?.put(attach(id), new Response(JSON.stringify(env)));
+  }
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, await casaKey(), unb64(env.ct));
+}
+export async function deleteFile(id) {
+  try {
+    for (let i = 0; ; i++) {
+      const sha = (await remoteList())[attach(id)]; if (!sha) break;
+      const r = await gh(`${repoPath()}/contents/${attach(id)}`, { method: 'DELETE', body: JSON.stringify({ message: 'Borrar adjunto', sha, branch: BRANCH }) });
+      if (r.ok || r.status === 404) break;
+      if (r.status !== 409 || i === 4) throw httpError(r);
+      await new Promise(ok => setTimeout(ok, 400 * (i + 1)));
+    }
+  } catch (e) { throw offline(e); }
+  (await localFiles())?.delete(attach(id));
+}
+
 /* ---------- entrar ---------- */
 /* Devuelve qué pantalla corresponde: connect, create, password u open */
 export async function start() {
@@ -332,7 +375,7 @@ export async function acceptInvite(code) {
 }
 export const forgetInvite = () => { inviteKey = null; };
 export function useLocal() { cfg = { local: true }; write('cfg', cfg); }
-export function disconnect() { cacheSeq++; ['cfg', 'cache', 'rk'].forEach(drop); cfg = {}; inviteKey = null; lock(); }
+export function disconnect() { cacheSeq++; globalThis.caches?.delete(LOCAL_FILES); ['cfg', 'cache', 'rk'].forEach(drop); cfg = {}; inviteKey = null; lock(); }
 export async function changePassword(old, next) {
   const byCode = S.data.rec && cleanCode(old) === cleanCode(S.data.rec.code);
   if (!byCode && (await rawKey(await deriveKey(old, S.salt))) !== (await rawKey(S.key))) throw new Error('La contraseña actual no es correcta.');

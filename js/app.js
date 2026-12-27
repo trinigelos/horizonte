@@ -37,6 +37,7 @@ const ICONS = {
   repeat: '<path d="M4 11a7 7 0 0 1 12-4l3 3M19 5v5h-5M20 13a7 7 0 0 1-12 4l-3-3M5 19v-5h5"/>',
   star: '<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', left: '<path d="m14.500 5-7 7 7 7"/>', right: '<path d="m9.500 5 7 7-7 7"/>',
+  clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.400 8.400a1.700 1.700 0 0 1-2.400-2.400L14.500 7"/>',
   lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'
@@ -216,6 +217,7 @@ function vToday() {
     <section><div class="sh"><h2>Hábitos</h2>${scope(true)}</div>${habits.length ? `<div class="chips">${habits.map(h => `<button class="chip" ${act('habit', { id: h.id, d: t })} aria-pressed="${habitDone(h, t)}">${icon('check')}${esc(h.name)}</button>`).join('')}</div>`
       : all('habits').length ? '<p class="mute">Hoy no te toca ninguno.</p>' : empty('Elegí uno chiquito para arrancar.', act('habit-edit'), 'Crear un hábito')}</section>
     ${chores.length ? `<section><div class="sh"><h2>En casa</h2>${scope(false)}</div><div class="chips">${chores.map(c => `<button class="chip" ${act('chore', { id: c.id })} aria-pressed="${choreDone(c, t)}">${icon('check')}${esc(c.title)}</button>`).join('')}</div></section>` : ''}
+    ${filesOf(L.mondayOf(t)).length ? `<section><div class="sh"><h2>Adjuntos de la semana</h2>${scope(false)}</div><div class="files">${filesOf(L.mondayOf(t)).map(fileRow).join('')}</div></section>` : ''}
     ${soon.length ? `<section><h2>Se viene</h2><ul class="plain">${soon.slice(0, 5).map(x => `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)} ${scopeIcon(x.priv)}</span><b class="${x.on < t ? 'late' : ''}">${x.on < t ? 'Venció ' : ''}${relDate(x.on)}</b></button></li>`).join('')}</ul></section>` : ''}
     ${meals.length || shop ? `<section><div class="sh"><h2>Cocina</h2>${scope(false)}</div><ul class="plain">${meals.map(([n, v]) => `<li><button class="row" ${act('go', { to: 'comidas', k: n })}><span>${n}</span><b>${esc(v)}</b></button></li>`).join('')}
       ${shop ? `<li><button class="row" ${act('go', { to: 'casa' })}><span>Lista del súper</span><b>${plural(shop, 'cosa', 'cosas')}</b></button></li>` : ''}</ul></section>` : ''}
@@ -223,6 +225,51 @@ function vToday() {
       <div class="moods" role="group" aria-label="Clima del día">${MOODS.map((m, i) => `<button ${act('mood', { i })} aria-pressed="${mood === i}">${m}</button>`).join('')}</div>
       <textarea rows="2" data-mark="jt|${t}" aria-label="Una línea sobre hoy" placeholder="Una línea sobre hoy">${esc(mark(`jt|${t}`))}</textarea><button class="link" ${act('journal')}>Ver días anteriores</button></section>
   </div></div>`;
+}
+
+/* ---------- adjuntos de la semana ---------- */
+const FILE_TYPES = { 'image/jpeg': 'imagen', 'image/png': 'imagen', 'image/webp': 'imagen', 'application/pdf': 'PDF' };
+const filesOf = week => all('files').filter(f => f.week === week).sort((a, b) => a.created - b.created);
+const fileRow = f => `<button class="file" ${act('file', { id: f.id })}>${icon('clip')}<span>${esc(f.name)}<small>${[FILE_TYPES[f.type], personName(f.by) && 'de ' + esc(personName(f.by))].filter(Boolean).join(', ')}</small></span></button>`;
+/* achica las fotos para que suban rápido; de paso se van la ubicación y los demás datos ocultos */
+async function shrink(file) {
+  const img = await createImageBitmap(file), k = Math.min(1, 2200 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.86));
+}
+async function pickFile(file) {
+  if (!St.hasToken()) return toast('Para adjuntar archivos, primero conectá la app con GitHub en Ajustes.');
+  let blob = file;
+  if (file.type !== 'application/pdf') { try { blob = await shrink(file); } catch { return toast('No puedo abrir ese archivo. Probá con una foto, una captura o un PDF.'); } }
+  if (blob.size > 5e6) return toast('El archivo pesa más de 5 MB. Probá con una captura de pantalla.');
+  const week = UI.week;
+  openSheet('Adjuntar a la semana', `<p>Semana del ${dayNum(week)} de ${monthName(week)}. Lo van a ver los dos.</p>${field('Nombre', `<input name="name" maxlength="80" value="${esc(file.name.replace(/\.[^.]+$/, ''))}">`)}`, async f => {
+    const name = need(f.get('name'), 'Ponele un nombre.');
+    const id = await St.uploadFile(await blob.arrayBuffer());
+    put('files', { id, week, name, type: blob.type, by: S.data.me }); commit(); toast('Archivo guardado.');
+  });
+}
+let fileUrl = null;
+async function viewFile(id) {
+  const f = find('files', id); if (!f || f.deleted) return;
+  openSheet(esc(f.name), '<p class="mute">Abriendo…</p>'); let bytes;
+  try { bytes = await St.readFile(id); } catch (e) { return sheet.open && sheetErr(e.message); }
+  if (!sheet.open) return;
+  const type = FILE_TYPES[f.type] ? f.type : 'application/octet-stream';
+  URL.revokeObjectURL(fileUrl); fileUrl = URL.createObjectURL(new Blob([bytes], { type }));
+  const ext = { 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[type] || 'jpg', isPdf = type === 'application/pdf';
+  const added = () => all('tasks').filter(t => t.from === id).sort(byWhen).map(t => `<li>${cap(dayName(t.date))} ${dayNum(t.date)}${t.time ? ', ' + t.time : ''}: ${esc(t.title)}</li>`).join('');
+  openSheet(esc(f.name), `${isPdf ? '' : `<a href="${fileUrl}" target="_blank" rel="noopener"><img class="shot" src="${fileUrl}" alt="${esc(f.name)}"></a>`}
+    <div class="btns">${isPdf ? `<a class="btn primary" href="${fileUrl}" target="_blank" rel="noopener">Abrir PDF</a>` : ''}<a class="btn" href="${fileUrl}" download="${esc(f.name)}.${ext}">Descargar</a><button type="button" class="btn danger" ${act('file-del', { id })}>Borrar</button></div>
+    ${field('Pasar un horario a la agenda', '<input name="text" autocomplete="off" placeholder="lunes 19hs entrenamiento">')}
+    ${together() ? field('Para quién', `<select name="who">${people().map(p => `<option value="${esc(p.id)}" ${p.id === f.by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="">Los dos</option></select>`) : ''}<ul class="added">${added()}</ul>`, d => {
+    const p = L.parseInWeek(d.get('text'), f.week); if (!p) throw new Error('Escribí el día de esa semana y qué es. Por ejemplo: sábado 15:30 partido.');
+    put('tasks', { title: p.title, date: p.date, time: p.time, repeat: '', star: p.star, priv: false, who: d.get('who') ?? S.data.me, day: dayNum(p.date), done: false, from: id }); commit();
+    $('.added', sheet).innerHTML = added(); $('#sheet-err').hidden = true; const i = $('[name=text]', sheet); i.value = ''; i.focus();
+    return true;
+  });
+  $('[type=submit]', sheet).textContent = 'Pasar a la agenda';
 }
 
 /* ---------- Agenda ---------- */
@@ -234,6 +281,7 @@ function vWeek() {
   const range = monthName(UI.week) === monthName(end) ? `${dayNum(UI.week)} al ${dayNum(end)} de ${monthName(end)}` : `${dayNum(UI.week)} de ${monthName(UI.week)} al ${dayNum(end)} de ${monthName(end)}`;
   return `${head('Agenda', stepper('week', range, UI.week !== L.mondayOf(t) ? 'Esta semana' : ''))}
     ${late.length ? `<section><h2>Quedó atrasado</h2><ul class="list">${late.map(x => taskRow(x)).join('')}</ul></section>` : ''}
+    <div class="files">${filesOf(UI.week).map(fileRow).join('')}<label class="btn">${icon('clip')}Adjuntar imagen o PDF<input type="file" id="attach" class="sr" accept="image/*,application/pdf"></label></div>
     <div class="week">${days.map(d => `<section class="day ${d === t ? 'now' : ''} ${d < t ? 'past' : ''}"><div class="sh"><h2>${cap(dayName(d))} <span>${dayNum(d)}</span></h2><button class="ib" ${act('task-new', { d })} aria-label="Agregar el ${longDate(d)}">${icon('plus')}</button></div>
       ${special.filter(x => x.on === d).map(x => `<button class="special" ${act('date-edit', { id: x.id })}><span>${esc(x.title)}</span>${scopeIcon(x.priv)}</button>`).join('')}
       <ul class="list">${tasksOn(d).map(x => taskRow(x, { date: false })).join('')}</ul></section>`).join('')}</div>
@@ -487,6 +535,12 @@ const ACTIONS = {
   'habit-edit': d => editHabit(d.id && find('habits', d.id) || undefined),
   chore: d => { const c = find('chores', d.id); setMark(`c|${c.id}|${L.chorePeriod(c, today())}`, !choreDone(c, today())); commit(); },
   'chore-edit': d => editChore(d.id && find('chores', d.id) || undefined),
+  file: d => viewFile(d.id),
+  'file-del': async d => {
+    if (!confirm('¿Borrar este archivo para los dos? No se puede deshacer. Los horarios que ya pasaste a la agenda quedan.')) return;
+    try { await St.deleteFile(d.id); } catch (e) { return sheetErr(e.message); }
+    closeSheet(); put('files', { id: d.id, deleted: true }); commit(); toast('Archivo borrado.');
+  },
   'goal-edit': d => editGoal(d.id && find('goals', d.id) || undefined),
   'goal-add': d => { const g = find('goals', d.id); put('goals', { id: g.id, now: Math.max(0, Math.round((g.now + g.step * d.n) * 100) / 100) }); commit(); },
   'move-edit': d => editMove(d.id && find('moves', d.id) || undefined),
@@ -534,6 +588,7 @@ $('#view').addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.mark) { setMark(el.dataset.mark, el.value.trim()); if (el.dataset.mark === 's|name' && el.value.trim()) setMark('p|' + S.data.me, el.value.trim()); St.changed(); }
   if (el.id === 'theme') { St.pref('theme', el.value || null); applyTheme(); }
+  if (el.id === 'attach' && el.files[0]) { const f = el.files[0]; el.value = ''; pickFile(f); }
   if (el.id === 'import' && el.files[0]) {
     try {
       const d = JSON.parse(await el.files[0].text());
@@ -547,6 +602,7 @@ $('#view').addEventListener('focusout', () => setTimeout(() => pending && render
 let toastT;
 function toast(msg, label, fn) {
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${label ? `<button>${label}</button>` : ''}`; t.hidden = false;
+  if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } // por encima de las ventanas
   if (label) $('button', t).onclick = () => { t.hidden = true; fn(); };
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, label ? 6000 : 3500);
 }

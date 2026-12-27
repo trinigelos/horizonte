@@ -161,6 +161,12 @@ export function parseCapture(raw, today) {
   return { type: 'task', title, date: d.date || (t.time ? today : ''), time: t.time, repeat: d.repeat, star, priv };
 }
 
+/* Un horario leído de un adjunto: "lunes 19hs entrenamiento" cae en la semana de ese adjunto. Null si falta el día. */
+export function parseInWeek(text, monday) {
+  const p = parseCapture(text, addDays(monday, -1));
+  return p && p.type === 'task' && p.date >= monday && p.date <= addDays(monday, 6) && new RegExp(L + '(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\\d{1,2}/\\d{1,2}|\\d{1,2} de \\p{L}+)' + R, 'iu').test(text) ? p : null;
+}
+
 /* ---------- hábitos ---------- */
 /* Racha: días programados seguidos cumplidos. Si hoy todavía no está hecho, no la corta. */
 export function streak(days, isDone, today) {
@@ -187,7 +193,7 @@ export function suggest(tasks, today, skip = []) {
 }
 
 /* ---------- datos ---------- */
-export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores'];
+export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores', 'files'];
 export function normalize(d) {
   const out = d && typeof d === 'object' ? { ...d } : {};
   out.v = out.v || 1;
@@ -215,7 +221,7 @@ export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g
 
 /* ---------- compartido y privado ---------- */
 /* Lo que ven los dos va en "casa"; lo demás, en la parte privada de cada persona. */
-const SHARED = ['shop', 'chores'], MIXED = ['tasks', 'dates']; // las mixtas son compartidas salvo que tengan priv
+const SHARED = ['shop', 'chores', 'files'], MIXED = ['tasks', 'dates']; // las mixtas son compartidas salvo que tengan priv
 const sharedMark = k => /^(m|c|p)\|/.test(k); // comidas, limpiezas y nombres
 /* Devuelve la parte pedida siempre en el mismo orden, para poder comparar dos copias como texto. */
 export function part(data, which) {
