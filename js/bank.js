@@ -1,6 +1,6 @@
 /* Lee movimientos de extractos: tablas (CSV y Excel) y PDF. Todo pasa en el dispositivo; el archivo no se guarda.
    Devuelve { moves: [{ date, amount, kind: 'in'|'out', note, detail, cat, acct, own }], acct, unsure }. */
-import { CATS, guessCat, guessIn, looksOwn, merchantKey, norm, pad } from './lib.js';
+import { CATS, guessCat, guessIn, cleanNote, finecoStyle, looksOwn, merchantKey, norm, pad } from './lib.js';
 
 const MONTHS = ['gen|ene|jan', 'feb', 'mar', 'apr|abr', 'mag|may', 'giu|jun', 'lug|jul', 'ago|aug', 'set|sep', 'ott|oct|okt', 'nov', 'dic|dec|dez'].map(m => m.split('|'));
 const DATE = /(?<![\d./-])(\d{4})-(\d{2})-(\d{2})(?!\d)|(?<![\d./-])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?![\d])|(?<!\d)(\d{1,2})\.?\s+(\p{L}{3,10})\.?,?\s+(\d{4})|(?<!\p{L})(\p{L}{3,9})\s+(\d{1,2}),\s+(\d{4})/u;
@@ -21,10 +21,17 @@ export function readAmount(v) {
   return isFinite(x) ? (neg ? -x : x) : null;
 }
 
-const ACCOUNTS = [['Revolut', /revolut/i], ['N26', /\bn26\b/i], ['Fineco', /fineco/i], ['PayPal', /paypal/i]];
-export function findAccount(text, file = '') {
+const ACCOUNTS = [['Revolut', /revolut/i], ['N26', /(?<![a-z0-9])n26(?![a-z0-9])/i], ['Fineco', /fineco/i], ['PayPal', /paypal/i]];
+/* huellas propias de cada banco: razón social, código BIC o encabezados de su archivo */
+const PRINTS = [['Revolut', /revolut bank|revolut ltd|REVO[A-Z]{2}2\w|started date.*completed date|data di inizio.*data (?:di )?completamento|fecha de inicio.*fecha de finalizaci/i], ['N26', /n26 (?:bank|gmbh|ag|se)|NTSB[A-Z]{2}|partner name.*partner iban|payee.*transaction type.*payment reference/i],
+  ['Fineco', /finecobank|fineco bank|FEBIIT|descrizione_completa|moneymap/i], ['PayPal', /paypal \(europe\).*(?:estratto|statement|extracto)/i]];
+/* un extracto puede nombrar a otros bancos en sus traspasos: por eso mandan el nombre del archivo, el estilo y las huellas, y recién al final las menciones */
+export function findAccount(text, file = '', moves = []) {
   const byFile = ACCOUNTS.find(([, r]) => r.test(file)); if (byFile) return byFile[0];
-  return ACCOUNTS.map(([n, r]) => [n, (text.match(new RegExp(r, 'gi')) || []).length]).sort((a, b) => b[1] - a[1]).filter(x => x[1])[0]?.[0] || '';
+  if (moves.length && moves.filter(m => finecoStyle(m.detail)).length > moves.length / 4) return 'Fineco';
+  const print = PRINTS.filter(([, r]) => r.test(text)); if (print.length === 1) return print[0][0];
+  const head = ACCOUNTS.filter(([, r]) => r.test(text.slice(0, 600))); if (head.length === 1) return head[0][0];
+  return '';
 }
 const catByName = s => { const n = norm(s); return n && (Object.keys(CATS).find(k => norm(CATS[k].name) === n) || { supermercado: 'super', 'restaurantes y delivery': 'salidas', 'transporte y viajes': 'transporte', compras: 'compras', vivienda: 'casa' }[n]) || ''; };
 /* tipos de ingreso de una planilla propia */
@@ -32,7 +39,7 @@ const inByName = (type, note) => { const g = guessIn(note), n = norm(type); retu
 function move(date, signed, note, extra = {}) {
   note = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const detail = [note, extra.detail].filter(Boolean).join(' ');
-  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: looksOwn(detail), cat: signed < 0 ? extra.cat || guessCat(detail) : guessIn(detail) };
+  return { date, amount: Math.round(Math.abs(signed) * 100) / 100, kind: signed < 0 ? 'out' : 'in', note, detail, acct: extra.acct || '', own: looksOwn(detail), cat: signed < 0 ? extra.cat || guessCat(cleanNote(note)).replace(/^otros$/, '') || guessCat(detail) : guessIn(detail) };
 }
 
 /* ---------- tablas ---------- */
@@ -73,7 +80,7 @@ export function fromTable(sheets, file) {
     if (!spent && map.amount != null && found.length > 3 && !/ingreso|entrate/i.test(name) && found.every(m => m.kind === 'in')) unsure = true;
     moves.push(...found);
   }
-  return { moves, unsure, acct: findAccount(sheets.map(s => s.rows.slice(0, 15).flat().join(' ')).join(' '), file) };
+  return { moves, unsure, acct: findAccount(sheets.map(s => s.rows.slice(0, 15).flat().join(' ')).join(' '), file, moves) };
 }
 export function readCsv(text) {
   text = text.replace(/^\uFEFF/, '');
@@ -167,7 +174,7 @@ export function fromPdf(items, file) {
   }
   const unsure = !cols && !signed && unsigned > 0;
   const moves = found.map(f => { const more = f.more.join(' '), note = !f.note || VAGUE.test(f.note) ? `${f.note} ${more}` : f.note; return move(f.date, unsure ? -f.v : f.v, note, { detail: note === f.note ? more : '' }); });
-  return { moves, unsure, acct: findAccount(items.map(i => i.s).join(' '), file) };
+  return { moves, unsure, acct: findAccount(items.map(i => i.s).join(' '), file, moves) };
 }
 
 export async function readStatement(file) {

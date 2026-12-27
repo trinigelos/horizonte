@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, splitNames, otherEnd } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, finecoStyle, guessCat, splitNames, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -100,6 +100,12 @@ test('traspasos entre cuentas y entre ustedes', () => {
   for (const ns of [names, ['Ana'.padEnd(4, 'x'), 'Juan']]) assert.ok(isNamed('GOMEZ JUAN E PEREZ ANA', ns)); // cuenta a nombre de los dos
   const a = { id: 1, kind: 'out', amount: 100, acct: 'Fineco', date: T, own: true }, z = { id: 2, kind: 'in', amount: 100, acct: 'N26', date: '2026-12-28' };
   assert.equal(otherEnd(a, [a, z]), z); assert.equal(otherEnd(a, [a, z, { ...z, id: 3 }]), null); assert.equal(otherEnd(a, [a, { ...z, acct: 'Fineco' }]), null); assert.equal(otherEnd(a, [a, z, { ...z, id: 4, own: true }]), null); assert.equal(otherEnd(a, [a, { ...z, date: '2027-01-05' }]), null);
+});
+test('nombres del banco sin relleno', () => {
+  const card = 'Carta N. ***** 000 Data operazione 01/01/26';
+  for (const [s, n, c] of [['Ben: Mario Rossi Ins: 01/01/2026 00:01 :00 Da: PHONE Iban: IT00X TransID: 1', 'Mario Rossi', 'otros'], ['Beneficiario: bar prueba caffe IBAN: I T00 Data Inserime nto: 01/01/2026 08:00:00 Canale: PHONE', 'bar prueba caffe', 'salidas'],
+    ['TIENDA EJEMPLO ROMA IT ' + card, 'TIENDA EJEMPLO ROMA', 'otros'], ['FARMACIA EJEMPLO - IT ' + card, 'FARMACIA EJEMPLO', 'salud'], ['To Laura Bianchi', 'Laura Bianchi', 'otros'], ['Esselunga', 'Esselunga', 'super'], ['Toro Loco', 'Toro Loco', 'otros']]) { assert.equal(cleanNote(s), n); assert.equal(guessCat(cleanNote(s)), c, n); }
+  assert.ok(finecoStyle('X IT ' + card)); assert.ok(!finecoStyle('Lidl')); assert.equal(cleanNote(''), '');
 });
 test('alertas del día', () => {
   task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });

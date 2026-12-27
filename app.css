@@ -98,6 +98,12 @@ h3{font:600 15px/1.3 var(--fb);margin:16px 0 8px;display:flex;justify-content:sp
 .cols.even{grid-template-columns:1fr 1fr}.dishes{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}.dish{display:grid;gap:14px;align-content:space-between;background:var(--card);border-radius:16px;padding:16px 18px}.dish-t{display:grid;gap:3px}.dish-t b{font-size:19px;font-weight:600}.dish-t span{color:var(--ink2)}.dish.ready .dish-t span{color:var(--good);font-weight:600}
 .stock .i{opacity:.6}.often{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
 
+/* rueda de egresos */
+:root{--h0:#8C9993;--h1:#257de0;--h2:#f47230;--h3:#00b894;--h4:#f2a600;--h5:#ee7fac;--h6:#008a17;--h7:#6a4ce2;--h8:#ec4647}[data-theme=dark]{--h0:#7C8A83;--h1:#338ced;--h2:#e76624;--h3:#00a888;--h4:#d28e05;--h5:#e24d8b;--h6:#0aac23;--h7:#9887ef;--h8:#eb6263}
+.wheel{display:flex;flex-wrap:wrap;align-items:center;gap:24px 56px;margin-top:14px}.wheel-c{position:relative;width:min(280px,100%);aspect-ratio:1;margin:0 auto}.wheel svg{width:100%;height:100%;rotate:-90deg}.wheel circle{fill:none;stroke:var(--c);stroke-width:6;cursor:pointer;pointer-events:stroke}.wheel circle.dim{opacity:.25}
+.wheel-c p{position:absolute;inset:22%;display:grid;align-content:center;justify-items:center;text-align:center;line-height:1.2;pointer-events:none}.wheel-c p span{color:var(--ink2);font-size:15px}.wheel-c b{font-size:36px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}.wheel-c b.amt{font-size:27px}
+.wheel ul{flex:1 1 280px}.wheel li+li{border-top:1px solid var(--line)}.wheel li button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;text-align:left}.wheel li i{flex:none;width:14px;height:14px;border-radius:4px;background:var(--c)}.wheel li span{flex:1;min-width:0}.wheel li b{font-weight:600;font-variant-numeric:tabular-nums}.wheel li [aria-pressed=true] span{font-weight:600}
+
 /* carpetas de movimientos */
 .fold-tip{margin-bottom:12px}
 .pick-pay{flex-wrap:wrap}.pick-pay label{flex:1 1 30%}.pick-pay span{padding:0 6px;font-size:16px}

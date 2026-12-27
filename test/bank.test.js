@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { guessCat } from '../js/lib.js';
-import { readDate, readAmount, readCsv, fromTable, fromPdf } from '../js/bank.js';
+import { findAccount, readDate, readAmount, readCsv, fromTable, fromPdf } from '../js/bank.js';
 
 const short = r => r.moves.map(m => [m.date, m.kind, m.amount, m.note, m.cat, m.own]);
 const row = (y, ...cells) => cells.map(([x, s]) => ({ s, x, w: s.length * 5, y, p: 1 }));
@@ -43,4 +43,12 @@ test('viajes, transporte y lujos', () => {
   const r = fromTable([{ name: 'Gastos', rows: [['Fecha', 'Cuenta', 'Descripción', 'Sección', 'Importe'], ['01/07/2026', 'N26', 'Ryanair', 'Transporte y viajes', 60], ['02/07/2026', 'N26', 'Trenitalia', 'Transporte y viajes', 9], ['03/07/2026', 'N26', 'Algo', 'Lujos', 30], ['04/07/2026', 'N26', 'Hotel Sol', 'Viajes', 80]] }], 'f.xlsx');
   assert.deepEqual(r.moves.map(m => m.cat), ['viajes', 'transporte', 'lujos', 'viajes']);
   assert.equal(guessCat('cena lujo'), 'lujos'); assert.equal(guessCat('Booking.com'), 'viajes'); assert.equal(guessCat('peaje auto'), 'transporte');
+});
+test('reconoce el banco aunque nombre a otros', () => {
+  assert.equal(findAccount('Type,Product,Started Date,Completed Date,Description x', 'account.csv'), 'Revolut');
+  assert.equal(findAccount('Booking Date Value Date Partner Name Partner Iban Type 2026 Revolut Revolut', 'export.csv'), 'N26');
+  assert.equal(findAccount('Data Entrate Uscite Descrizione Descrizione_Completa Bonifico verso N26 Revolut', 'movimenti.xlsx'), 'Fineco');
+  assert.equal(findAccount('Estratto conto Revolut Bank UAB ... trasferimento a N26 N26 N26', 'doc.pdf'), 'Revolut');
+  assert.equal(findAccount('Lista', 'x.pdf', [{ detail: 'BAR IT Carta N. ***** 000 Data operazione 01/01/26' }]), 'Fineco');
+  assert.equal(findAccount('Revolut N26 mezclados', 'x.pdf'), ''); assert.equal(findAccount('nada', 'estratto_n26.pdf'), 'N26');
 });
