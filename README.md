@@ -7,7 +7,7 @@ Es una página estática, sin servidor ni dependencias.
 
 En la rama `datos` de este repo, siempre cifrados (AES-GCM):
 
-- `casa.enc.json`: lo compartido (calendario, fechas, casa, súper y comidas).
+- `casa.enc.json`: lo compartido (calendario, fechas, casa, súper, comidas y plata).
 - `adjunto-*.enc.json`: las imágenes y PDF de la agenda, también compartidos.
 - `persona-*.enc.json`: la parte privada de cada persona, cifrada con su contraseña (PBKDF2).
 

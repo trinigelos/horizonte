@@ -1,5 +1,6 @@
 import * as L from './lib.js';
 import * as St from './store.js';
+import * as V from './voice.js';
 const { S } = St;
 const { addDays, parseD, uid, cap } = L;
 
@@ -38,6 +39,8 @@ const ICONS = {
   star: '<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', left: '<path d="m14.500 5-7 7 7 7"/>', right: '<path d="m9.500 5 7 7-7 7"/>',
   clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.400 8.400a1.700 1.700 0 0 1-2.400-2.400L14.500 7"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/>',
   lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
   people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'
@@ -62,9 +65,9 @@ function put(c, item) {
   return next;
 }
 /* "Para quién" en tareas y fechas: una persona, los dos o privada. Cambiar entre privada y compartida mueve el dato de archivo. */
-const whoSelect = (x, def) => {
+const whoSelect = (x, def, label = 'Para quién') => {
   const v = x.id ? (x.priv ? 'priv' : x.who || '') : x.priv ? 'priv' : x.who ?? def;
-  return field('Para quién', `<select name="who"><option value="">${together() ? 'Los dos' : 'Toda la casa'}</option>${people().map(p => `<option value="${esc(p.id)}" ${p.id === v ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="priv" ${v === 'priv' ? 'selected' : ''}>Privado, solo lo veo yo</option></select>`);
+  return field(label, `<select name="who"><option value="">${together() ? 'Los dos' : 'Toda la casa'}</option>${people().map(p => `<option value="${esc(p.id)}" ${p.id === v ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="priv" ${v === 'priv' ? 'selected' : ''}>Privado, solo lo veo yo</option></select>`);
 };
 function putWho(c, old, item, who) {
   const priv = who === 'priv', next = { ...item, priv, who: priv ? '' : who };
@@ -109,7 +112,7 @@ const datesSoon = n => all('dates').map(x => ({ ...x, on: L.occurrence(x, today(
 
 /* ---------- navegación ---------- */
 const VIEWS = { hoy: 'Hoy', agenda: 'Agenda', casa: 'Casa', plata: 'Plata', habitos: 'Hábitos', notas: 'Notas', comidas: 'Comidas', fechas: 'Fechas', ajustes: 'Ajustes' };
-const UI = { view: 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '' };
+const UI = { view: 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', allMoves: false };
 const EXTRA = ['habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
 const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin sincronizar', local: 'Solo en este dispositivo' }[S.state]);
 function renderNav() {
@@ -122,7 +125,7 @@ let pending = false;
 function render(force) {
   if (!S.data) return;
   const el = document.activeElement, view = $('#view');
-  if (!force && view.contains(el) && /INPUT|TEXTAREA/.test(el.tagName)) { pending = true; return; }
+  if (!force && ((view.contains(el) && /INPUT|TEXTAREA/.test(el.tagName)) || view.contains(V.dictating()))) { pending = true; return; }
   pending = false;
   const fk = el?.dataset?.fk;
   renderNav();
@@ -145,57 +148,50 @@ function taskRow(t, { date = true } = {}) {
 }
 const empty = (text, a = '', label = '') => `<div class="empty"><p>${text}</p>${a ? `<button class="btn" ${a}>${label}</button>` : ''}</div>`;
 /* de quién es cada cosa: candado para lo privado, dos personas para lo compartido */
-const PRIVATE = ['plata', 'habitos', 'notas'], COMMON = ['agenda', 'casa', 'comidas', 'fechas'];
+const PRIVATE = ['habitos', 'notas'], COMMON = ['agenda', 'casa', 'plata', 'comidas', 'fechas'];
 const scope = priv => `<span class="scope">${icon(priv ? 'lock' : 'people')}${priv ? 'Solo vos' : 'Compartido'}</span>`;
 const scopeIcon = priv => `<span class="scope-i" title="${priv ? 'Solo vos' : 'Compartido'}">${icon(priv ? 'lock' : 'people')}<span class="sr">${priv ? 'Solo vos' : 'Compartido'}</span></span>`;
 const head = (title, extra = '') => `<header class="vh"><div class="vh-t"><h1>${title}</h1>${PRIVATE.includes(UI.view) ? scope(true) : COMMON.includes(UI.view) ? scope(false) : ''}</div>${extra}</header>`;
 const field = (label, input, hint = '') => `<label class="f"><span>${label}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
 
 /* ---------- Hoy ---------- */
-const SKY = h => h < 6 || h >= 20.5 ? 'noche' : h < 9 ? 'alba' : h < 17.5 ? 'dia' : 'ocaso';
-const T0 = 6, T1 = 24;
-/* posición sobre el arco del día (0–100 en cada eje); sigue la misma curva que el dibujo */
-const arcPos = h => { const x = Math.min(1, Math.max(0, (h - T0) / (T1 - T0))); return { x: 4 + x * 92, y: 92 - 4 * x * (1 - x) * 74 }; };
-function skyHeader() {
-  const h = hourNow(), t = today(), name = mark('s|name');
-  const hello = h < 6 ? 'Buenas noches' : h < 13 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
-  const open = all('tasks').filter(x => mine(x) && !x.done && !over(x) && x.date && x.date <= t);
-  const next = open.filter(x => x.date === t && x.time && x.time >= hm(h)).sort(byWhen)[0];
-  const line = !open.length ? 'No te queda nada pendiente para hoy.'
-    : `Te ${open.length === 1 ? 'queda 1 cosa' : `quedan ${open.length} cosas`} para hoy.` + (next ? ` Lo próximo: ${esc(next.title)}, a las ${next.time}.` : '');
-  const me = arcPos(h < 6 ? 24 : h);
-  let lastX = -99, up = false;
-  const points = tasksOn(t).filter(x => mine(x) && x.time).map(x => {
-    const [a, b] = x.time.split(':').map(Number), p = arcPos(a + b / 60);
-    up = p.x - lastX < 9 ? !up : false; lastX = p.x;
-    return `<button class="pt ${x.done ? 'done' : ''} ${up ? 'up' : ''}" style="left:${p.x}%;top:${p.y}%" ${act('task', { id: x.id, on: 'arc' })} title="${esc(x.title)}" aria-label="${esc(x.time + ' ' + x.title)}"><span>${x.time}</span></button>`;
-  }).join('');
-  return `<header class="sky hero"><div class="hero-t"><p class="hero-d">${cap(longDate(t))}</p><h1>${hello}${name ? ', ' + esc(name) : ''}</h1><p class="hero-l">${line}</p></div>
-    <div class="arc"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M4 92 Q50 -56 96 92"/><path class="land" d="M0 92H100"/></svg>
-      <span class="sun ${SKY(h) === 'noche' ? 'moon' : ''}" style="left:${me.x}%;top:${me.y}%"></span>${points}</div></header>`;
+const clock = () => { const h = hourNow(); return `${Math.floor(h)}:${L.pad(Math.floor(h % 1 * 60 + 1e-6))}`; };
+const alertsOn = d => all('alerts').filter(a => mine(a) && L.alertOn(a, d) && !mark(`x|${a.id}|${d}`)).sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.created - b.created);
+function clockHeader() {
+  const t = today(), open = all('tasks').filter(x => mine(x) && !x.done && !over(x) && x.date && x.date <= t), next = open.filter(x => x.date === t && x.time && x.time >= hm(hourNow())).sort(byWhen)[0];
+  const line = !open.length ? 'No hay nada pendiente para hoy.' : (open.length === 1 ? 'Queda 1 cosa para hoy.' : `Quedan ${open.length} cosas para hoy.`) + (next ? ` Sigue ${esc(next.title)}, a las ${next.time}.` : '');
+  return `<header class="now-h"><p class="clock"><time id="clock">${clock()}</time></p><div><h1>${cap(dayName(t))} <br>${dayNum(t)} de ${monthName(t)}</h1><p>${line}</p></div></header>`;
+}
+function alertBox() {
+  const t = today(), list = alertsOn(t), now = hm(hourNow());
+  return `<section class="alerts" aria-label="Alertas de hoy">${list.map(a => { const due = a.time && a.time <= now; return `<div class="alert ${due ? 'due' : ''}"><button class="alert-b" ${act('alert-edit', { id: a.id })}>${icon('bell')}<span><b>${esc(a.text)}</b>${a.time || a.repeat || a.priv ? `<small>${[a.time && (due ? 'Era a las ' : 'A las ') + a.time, a.repeat && L.REPEATS[a.repeat].toLowerCase(), a.priv && 'solo vos'].filter(Boolean).join(', ')}</small>` : ''}</span></button><button class="btn" ${act('alert-ok', { id: a.id })} aria-label="Listo: ${esc(a.text)}">Listo</button></div>`; }).join('')}
+    <button class="link add" ${act('alert-edit')}>${icon('bell')}${list.length ? 'Agregar otra alerta' : 'Agregar una alerta para hoy'}</button></section>`;
 }
 function captureBox() {
   return `<form class="capture" data-form="capture"><label for="cap" class="sr">Anotar algo</label>
-    <input id="cap" name="text" autocomplete="off" enterkeyhint="done" placeholder="Anotá lo que sea: mañana 15hs dentista" value="${esc(UI.draft)}">
-    <button class="btn primary" type="submit">Anotar</button></form><p class="cap-hint" id="cap-hint" aria-live="polite">${captureHint(UI.draft)}</p>`;
+    <input id="cap" name="text" autocomplete="off" enterkeyhint="done" placeholder="Escribí algo: mañana 15hs dentista" value="${esc(UI.draft)}">
+    ${V.canDictate ? `<button class="btn cap-mic" type="button" ${act('speak')} aria-label="Decirlo en voz alta" title="Decirlo en voz alta">${icon('mic')}</button>` : ''}<button class="btn primary" type="submit">Anotar</button></form><p class="cap-hint" id="cap-hint" aria-live="polite">${captureHint(UI.draft)}</p>
+    <div class="quick">${[['task-new', 'agenda', 'Tarea', { d: today() }], ['alert-edit', 'bell', 'Alerta'], ['move-edit', 'plata', 'Gasto'], ['go', 'casa', 'Súper', { to: 'casa' }]].map(([a, i, n, o]) => `<button ${act(a, { ...o, q: 1 })}>${icon(i)}${n}</button>`).join('')}</div>`;
 }
 function captureHint(text) {
   const p = L.parseCapture(text, today());
-  if (!p) return 'También entiende «gasté 12 en el súper», «comprar pan y leche» o «nota: una idea».';
+  if (!p) return 'También: «gasté 12 en el súper», «comprar pan», «alerta sacar la basura 21hs».';
+  if (p.type === 'alert') return `Alerta <b>${esc(p.text)}</b>, ${relDate(p.date)}` + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
   if (p.type === 'task') return `Tarea <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.star ? ', importante' : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
-  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}. Solo lo ves vos`;
-  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>. Solo lo ves vos`;
+  if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}. Compartido`;
+  if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>. Compartido`;
   if (p.type === 'shopping') return `Lista del súper: <b>${esc(p.items.join(', '))}</b>. Compartida`;
   return 'Nota nueva. Solo la ves vos';
 }
-function capture(text) {
+function capture(text, spoken) {
   const p = L.parseCapture(text, today()); if (!p) return;
   let msg, c, ids;
   if (p.type === 'task') { const { type, ...t } = p; c = 'tasks'; ids = [put(c, { ...t, who: t.priv ? '' : S.data.me, day: t.date ? dayNum(t.date) : 0, done: false }).id]; msg = p.date ? `Tarea anotada para ${relDate(p.date)}.` : 'Tarea anotada, sin fecha.'; }
+  else if (p.type === 'alert') { const { type, ...a } = p; c = 'alerts'; ids = [put(c, { ...a, who: '' }).id]; msg = `Alerta anotada para ${relDate(p.date)}.`; }
   else if (p.type === 'shopping') { c = 'shop'; ids = p.items.map(x => put(c, { text: x, done: false }).id); msg = 'Agregado a la lista del súper.'; }
   else if (p.type === 'note') { c = 'notes'; ids = [put(c, { text: p.text }).id]; msg = 'Nota guardada.'; }
-  else { c = 'moves'; ids = [put(c, { kind: p.type === 'expense' ? 'out' : 'in', amount: p.amount, cat: p.cat, note: p.note, date: today() }).id]; msg = `${p.type === 'expense' ? 'Gasto' : 'Ingreso'} de ${money(p.amount)} anotado.`; }
-  UI.draft = ''; commit(); $('#cap')?.focus();
+  else { c = 'moves'; ids = [put(c, { who: S.data.me, kind: p.type === 'expense' ? 'out' : 'in', amount: p.amount, cat: p.cat, note: p.note, date: today() }).id]; msg = `${p.type === 'expense' ? 'Gasto' : 'Ingreso'} de ${money(p.amount)} anotado.`; }
+  UI.draft = ''; commit(); if (!spoken) $('#cap')?.focus();
   toast(msg, 'Deshacer', () => { ids.forEach(id => put(c, { id, deleted: true })); commit(); });
 }
 const MOODS = ['Tormenta', 'Lluvia', 'Nublado', 'Algo de sol', 'Despejado'];
@@ -209,7 +205,7 @@ function vToday() {
   const meals = MEALS.map(([k, n]) => [n, mark(`m|${t}|${k}`)]).filter(x => x[1]);
   const chores = all('chores').filter(c => mine(c) && L.choreDue(c, t));
   const mood = mark(`jm|${t}`);
-  return `${skyHeader()}${captureBox()}${S.data.rec ? '' : `<div class="notice"><p>Todavía no tenés código de recuperación. Sin él, si olvidás tu contraseña no podés entrar en un dispositivo nuevo.</p><button class="btn" ${act('code')}>Crear código</button></div>`}
+  return `${clockHeader()}${alertBox()}${captureBox()}${S.data.rec ? '' : `<div class="notice"><p>Todavía no tenés código de recuperación. Sin él, si olvidás tu contraseña no podés entrar en un dispositivo nuevo.</p><button class="btn" ${act('code')}>Crear código</button></div>`}
   <div class="cols"><div>
     <section><div class="sh"><h2>Para hoy</h2>${[...list, ...loose].filter(x => !x.done).length > 1 ? `<button class="link" ${act('pick')}>¿Por dónde empiezo?</button>` : ''}</div>
       ${list.length ? `<ul class="list">${list.map(x => taskRow(x, { date: x.date !== t })).join('')}</ul>` : empty('Día libre por ahora. Lo que anotes para hoy aparece acá.')}</section>
@@ -315,6 +311,7 @@ function vWeek() {
     <div class="files">${filesOf(UI.week).map(fileRow).join('')}<label class="btn">${icon('clip')}Adjuntar imagen o PDF<input type="file" id="attach" class="sr" accept="image/*,application/pdf"></label></div>
     <div class="week">${days.map(d => `<section class="day ${d === t ? 'now' : ''} ${d < t ? 'past' : ''}"><div class="sh"><h2>${cap(dayName(d))} <span>${dayNum(d)}</span></h2><button class="ib" ${act('task-new', { d })} aria-label="Agregar el ${longDate(d)}">${icon('plus')}</button></div>
       ${special.filter(x => x.on === d).map(x => `<button class="special" ${act('date-edit', { id: x.id })}><span>${esc(x.title)}</span>${scopeIcon(x.priv)}</button>`).join('')}
+      ${all('alerts').filter(a => a.repeat !== 'daily' && L.alertOn(a, d)).map(a => `<button class="special" ${act('alert-edit', { id: a.id })}>${icon('bell')}<span>${esc(a.text)}${a.time ? ', ' + a.time : ''}</span>${scopeIcon(a.priv)}</button>`).join('')}
       <ul class="list">${tasksOn(d).map(x => taskRow(x, { date: false })).join('')}</ul></section>`).join('')}</div>
     <section><div class="sh"><h2>Sin fecha</h2><button class="ib" ${act('task-new', { d: '' })} aria-label="Agregar tarea sin fecha">${icon('plus')}</button></div>
       ${loose.length ? `<ul class="list">${loose.map(x => taskRow(x)).join('')}</ul>` : '<p class="mute">Lo que quieras hacer algún día va acá.</p>'}</section>`;
@@ -338,21 +335,58 @@ function vHabits() {
 }
 
 /* ---------- Plata ---------- */
+const isRefund = m => m.kind === 'in' && !!m.cat; // un reembolso resta en su categoría, no es un ingreso
+const cents = n => Math.round(n * 100) / 100;
 function vMoney() {
-  const ms = all('moves').filter(m => m.date.startsWith(UI.month)).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
-  const sum = f => Math.round(ms.filter(f).reduce((s, m) => s + m.amount, 0) * 100) / 100;
-  const inn = sum(m => m.kind === 'in'), out = sum(m => m.kind === 'out');
-  const cats = Object.entries(L.CATS).map(([id, c]) => ({ id, name: c.name, spent: sum(m => m.kind === 'out' && m.cat === id), cap: mark(`b|${id}`) || 0 })).filter(c => c.spent || c.cap).sort((a, b) => b.spent - a.spent);
+  const yearly = UI.month.length === 4, who = together() ? UI.payer : '';
+  const ms = all('moves').filter(m => m.date.startsWith(UI.month) && (!who || (who === 'priv' ? m.priv : m.who === who && !m.priv))).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  const sum = f => cents(ms.filter(f).reduce((s, m) => s + m.amount, 0));
+  const inn = sum(m => m.kind === 'in' && !isRefund(m)), out = cents(sum(m => m.kind === 'out') - sum(isRefund));
+  const cats = Object.entries(L.CATS).map(([id, c]) => ({ id, name: c.name, spent: cents(sum(m => m.kind === 'out' && m.cat === id) - sum(m => isRefund(m) && m.cat === id)), cap: (!yearly && !who && mark(`b|${id}`)) || 0 })).filter(c => c.spent > 0 || c.cap).sort((a, b) => b.spent - a.spent);
   const max = Math.max(1, ...cats.map(c => Math.max(c.spent, c.cap)));
-  const [y, mo] = UI.month.split('-');
-  return `${head('Plata', stepper('month', `${cap(L.MONTHS[mo - 1])} ${y}`, UI.month !== today().slice(0, 7) ? 'Este mes' : ''))}
-  <div class="sums"><div class="big"><span>${inn - out < 0 ? 'Te pasaste por' : 'Te queda'}</span><b>${money(Math.abs(Math.round((inn - out) * 100) / 100))}</b></div><div><span>Entró</span><b>${money(inn)}</b></div><div><span>Salió</span><b>${money(out)}</b></div>
-    <button class="btn primary" ${act('move-edit')}>Anotar movimiento</button></div>
-  <div class="cols"><section><div class="sh"><h2>En qué se fue</h2><button class="link" ${act('budget')}>Presupuesto</button></div>
-    ${cats.length ? `<div class="cats">${cats.map(c => { const over = c.cap && c.spent > c.cap; return `<div class="cat" title="${esc(`${c.name}: ${money(c.spent)}${out ? `, ${Math.round(c.spent / out * 100)} % de lo gastado` : ''}`)}"><span>${c.name}</span><b>${money(c.spent)}${c.cap ? `<small> de ${money(c.cap)}</small>` : ''}</b>
-      <div class="bar ${over ? 'over' : ''}"><i style="width:${c.spent / max * 100}%"></i>${c.cap ? `<u style="left:${c.cap / max * 100}%"></u>` : ''}</div>${over ? `<small class="late">Te pasaste por ${money(Math.round((c.spent - c.cap) * 100) / 100)}</small>` : ''}</div>`; }).join('')}</div>`
-      : empty('Cuando anotes gastos, vas a ver acá en qué se va la plata.')}</section>
-  <section><h2>Movimientos</h2>${ms.length ? `<ul class="plain">${ms.map(m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : L.CATS[m.cat]?.name))}<small>${relDate(m.date)}</small></span><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`).join('')}</ul>` : '<p class="mute">Todavía no hay movimientos este mes.</p>'}</section></div>`;
+  const [y, mo] = UI.month.split('-'), shown = UI.allMoves ? ms : ms.slice(0, 40);
+  return `${head('Plata', stepper('month', yearly ? `Todo ${y}` : `${cap(L.MONTHS[mo - 1])} ${y}`, UI.month !== today().slice(0, 7) ? 'Este mes' : '') + `<button class="link" ${act('span')}>${yearly ? 'Ver por mes' : 'Ver el año'}</button>`)}
+  <div class="sums"><div class="big"><span>${inn - out < 0 ? 'Se pasaron por' : 'Queda'}</span><b>${money(Math.abs(cents(inn - out)))}</b></div><div><span>Entró</span><b>${money(inn)}</b></div><div><span>Salió</span><b>${money(out)}</b></div></div>
+  <div class="btns tools"><button class="btn primary" ${act('move-edit')}>Anotar movimiento</button><label class="btn">${icon('clip')}Cargar extracto<input type="file" id="statement" class="sr" accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv"></label>
+    ${together() ? `<select id="payer" aria-label="De quién">${[['', 'De todos'], ...people().map(p => [p.id, 'De ' + p.name]), ['priv', 'Solo lo privado mío']].map(([v, n]) => `<option value="${esc(v)}" ${v === UI.payer ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}</div>
+  <div class="cols"><section class="panel"><div class="sh"><h2>En qué se fue</h2><button class="link" ${act('budget')}>Presupuesto</button></div>
+    ${cats.length ? `<div class="cats">${cats.map(c => { const over = c.cap && c.spent > c.cap, pct = out > 0 ? Math.round(c.spent / out * 100) : 0; return `<div class="cat" title="${esc(`${c.name}: ${money(c.spent)}, ${pct} % de lo gastado`)}"><span>${c.name} <small>${pct} %</small></span><b>${money(c.spent)}${c.cap ? `<small> de ${money(c.cap)}</small>` : ''}</b>
+      <div class="bar ${over ? 'over' : ''}"><i style="width:${c.spent / max * 100}%"></i>${c.cap ? `<u style="left:${c.cap / max * 100}%"></u>` : ''}</div>${over ? `<small class="late">Se pasaron por ${money(cents(c.spent - c.cap))}</small>` : ''}</div>`; }).join('')}</div>`
+      : empty('Cuando anotes gastos o cargues un extracto, vas a ver acá en qué se va la plata.')}</section>
+  <section class="panel"><h2>Movimientos</h2>${ms.length ? `<ul class="plain">${shown.map(m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : L.CATS[m.cat]?.name))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[relDate(m.date), isRefund(m) ? 'reembolso' : m.kind === 'out' && L.CATS[m.cat]?.name, esc(m.acct), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`).join('')}</ul>${ms.length > shown.length ? `<button class="link" ${act('all-moves')}>Ver los ${ms.length}</button>` : ''}` : '<p class="mute">Todavía no hay movimientos.</p>'}</section></div>`;
+}
+/* número fijo para cada movimiento, así cargar dos veces el mismo extracto no lo duplica */
+function hash(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
+async function loadStatement(file) {
+  toast('Leyendo el extracto…');
+  let r, B; try { B = await import('./bank.js'); r = await B.readStatement(file); } catch (e) { console.warn(e); return toast(/\.xls|Excel/.test(e.message) ? e.message : 'No pude leer ese archivo. Probá bajarlo del banco en CSV o Excel.'); }
+  $('#toast').hidden = true;
+  if (!r.moves.length) return toast('No encontré movimientos con fecha e importe. Probá bajarlo del banco en CSV o Excel.');
+  const seen = {}, mine = S.data.moves.filter(m => !m.deleted);
+  const ms = r.moves.sort((a, b) => a.date.localeCompare(b.date)).map(m => {
+    const base = [m.acct || r.acct, m.date, m.amount, m.kind, B.merchantKey(m.note)].join('|'); seen[base] = (seen[base] || 0) + 1;
+    const id = 'ext-' + hash(base + '|' + seen[base]), known = mark('k|' + B.merchantKey(m.note));
+    if (known && m.kind === 'out' && !m.sure && L.CATS[known]) m.cat = known;
+    const dup = mine.some(x => x.id === id) ? 'Ya está cargado' : mine.some(x => !x.id.startsWith('ext-') && x.amount === m.amount && x.kind === m.kind && Math.abs(L.daysBetween(x.date, m.date)) <= 2) ? 'Parece que ya lo anotaste' : m.own ? 'Traspaso entre cuentas propias' : '';
+    return { ...m, id, dup };
+  });
+  const tot = k => money(cents(ms.filter(m => m.kind === k).reduce((s, m) => s + m.amount, 0)));
+  const opts = sel => Object.entries(L.CATS).map(([k, c]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${c.name}</option>`).join('');
+  openSheet('Revisá el extracto', `<p>${plural(ms.length, 'movimiento', 'movimientos')}: salió ${tot('out')} y entró ${tot('in')}. Compará esos totales con los del banco y corregí las categorías que hagan falta.</p>
+    ${r.unsure ? '<p class="late">El archivo no aclara qué es gasto y qué es ingreso. Revisalos uno por uno.</p>' : ''}
+    <div class="two">${field('Cuenta', `<input name="acct" value="${esc(r.acct)}" maxlength="30" placeholder="Fineco">`)}${whoSelect({}, S.data.me, 'De quién')}</div>
+    <div class="evs">${ms.map((m, i) => `<div class="mv"><label class="check"><input type="checkbox" name="mv" value="${i}" ${m.dup ? '' : 'checked'}><span><b>${esc(m.note || 'Sin detalle')}</b><small>${relDate(m.date)}${m.dup ? '. ' + m.dup : ''}</small></span></label>
+      <div><b class="${m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b><select name="c${i}" aria-label="Categoría de ${esc(m.note)}"><option value="in" ${m.kind === 'in' && !m.cat ? 'selected' : ''}>Ingreso</option>${opts(m.cat)}</select></div></div>`).join('')}</div>`, f => {
+    const pick = f.getAll('mv').map(Number); if (!pick.length) throw new Error('Marcá al menos un movimiento.');
+    const who = f.get('who'), acct = f.get('acct').trim();
+    for (const i of pick) {
+      const m = ms[i], c = f.get('c' + i), kind = c === 'in' ? 'in' : m.kind === 'in' && !m.cat ? 'out' : m.kind;
+      if (kind === 'out' && (m.sure || c !== m.cat)) setMark('k|' + B.merchantKey(m.note), c); // aprendo la categoría de ese comercio
+      put('moves', { id: m.id, kind, amount: m.amount, note: m.note, date: m.date, cat: c === 'in' ? '' : c, acct: m.acct || acct, who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
+    }
+    UI.month = ms[pick[pick.length - 1]].date.slice(0, 7); commit(); toast(`${plural(pick.length, 'movimiento cargado', 'movimientos cargados')}.`);
+  });
+  $('[type=submit]', sheet).textContent = 'Cargar';
 }
 
 /* ---------- Casa y notas ---------- */
@@ -378,7 +412,7 @@ function shopSection() {
   return `<section><h2>Lista del súper</h2>
     <form class="inline" data-form="shop"><input name="text" id="shop-in" autocomplete="off" aria-label="Agregar a la lista del súper" placeholder="Leche, pan, huevos"><button class="btn primary">Agregar</button></form>
     ${shop.length ? `<ul class="list">${shop.map(x => `<li class="task ${x.done ? 'done' : ''}"><button class="tick" ${act('shop', { id: x.id })} aria-pressed="${!!x.done}" aria-label="${esc(x.text)}">${icon('check')}</button><button class="task-b" ${act('shop', { id: x.id, on: 't' })} tabindex="-1"><span class="t">${esc(x.text)}</span></button></li>`).join('')}</ul>
-      ${shop.some(x => x.done) ? `<button class="link" ${act('shop-clear')}>Sacar lo que ya compré</button>` : ''}` : '<p class="mute">La lista está vacía.</p>'}</section>`;
+      ${shop.some(x => x.done) ? `<div class="btns"><button class="btn" ${act('shop-store')}>Guardar lo comprado en casa</button><button class="link" ${act('shop-clear')}>Solo sacarlo de la lista</button></div>` : ''}` : '<p class="mute">La lista está vacía.</p>'}</section>`;
 }
 function vNotes() {
   const notes = all('notes').sort((a, b) => !!b.pin - !!a.pin || b.updated - a.updated);
@@ -389,12 +423,42 @@ function vNotes() {
 /* ---------- Comidas ---------- */
 const MEALS = [['a', 'Almuerzo'], ['c', 'Cena']];
 function vMeals() {
-  const t = today(), days = [...Array(7)].map((_, i) => addDays(UI.week, i));
+  const t = today(), days = [...Array(7)].map((_, i) => addDays(UI.week, i)), pantry = all('pantry'), dishes = all('dishes');
   const prev = days.some(d => MEALS.some(([k]) => mark(`m|${addDays(d, -7)}|${k}`))), any = days.some(d => MEALS.some(([k]) => mark(`m|${d}|${k}`)));
+  const ideas = L.dishIdeas(dishes, pantry), shown = UI.allIdeas ? ideas : ideas.slice(0, 6);
+  const usual = {}; Object.entries(S.data.marks).forEach(([k, m]) => { if (k.startsWith('m|') && m.v && !dishes.some(d => L.norm(d.name) === L.norm(m.v))) usual[m.v] = (usual[m.v] || 0) + 1; });
+  const often = Object.keys(usual).sort((a, b) => usual[b] - usual[a]).slice(0, 5);
+  const shelf = (place, name, hint) => `<section class="panel"><h2>${name}</h2><form class="inline" data-form="pantry" data-place="${place}"><input name="text" id="pan-${place}" autocomplete="off" aria-label="Agregar a ${name.toLowerCase()}" placeholder="${hint}"><button class="btn primary">Agregar</button></form>
+    ${pantry.some(p => p.place === place) ? `<div class="chips">${pantry.filter(p => p.place === place).sort((a, b) => a.text.localeCompare(b.text)).map(p => `<button class="chip stock" ${act('used', { id: p.id })} title="Se terminó">${esc(p.text)}${icon('close')}<span class="sr">, se terminó</span></button>`).join('')}</div>` : '<p class="mute">Nada anotado todavía.</p>'}</section>`;
   return `${head('Comidas', stepper('week', `Semana del ${dayNum(UI.week)} de ${monthName(UI.week)}`, UI.week !== L.mondayOf(t) ? 'Esta semana' : ''))}
-    ${prev && !any ? `<p><button class="btn" ${act('meals-copy')}>Repetir el menú de la semana pasada</button></p>` : ''}
-    <div class="meals"><div class="meal meal-h" aria-hidden="true"><span></span>${MEALS.map(m => `<span>${m[1]}</span>`).join('')}</div>${days.map(d => `<div class="meal ${d === t ? 'now' : ''}"><b>${cap(dayName(d))} ${dayNum(d)}</b>${MEALS.map(([k, n]) => `<input data-mark="m|${d}|${k}" value="${esc(mark(`m|${d}|${k}`))}" placeholder="${n}" aria-label="${n} del ${longDate(d)}">`).join('')}</div>`).join('')}</div>
-    <section><h2>¿Qué falta comprar?</h2><form class="inline" data-form="shop"><input name="text" id="shop-in" autocomplete="off" aria-label="Ingredientes" placeholder="Tomate, fideos, queso"><button class="btn primary">A la lista</button></form></section>`;
+    <section><div class="sh"><h2>¿Qué cocinamos?</h2><button class="btn" ${act('dish-edit')}>Agregar plato</button></div>
+      ${ideas.length ? `<div class="dishes">${shown.map(({ dish, have, missing }) => `<article class="dish ${missing.length ? '' : 'ready'}"><button class="dish-t" ${act('dish-edit', { id: dish.id })}><b>${esc(dish.name)}</b>
+        <span>${!dish.ing.length ? 'Sin ingredientes cargados' : !missing.length ? 'Tienen todo' : `${have.length ? `Hay ${esc(have.join(', ').toLowerCase())}. ` : ''}Falta ${esc(missing.join(', ').toLowerCase())}`}</span></button>
+        <div class="btns"><button class="btn" ${act('dish-plan', { id: dish.id })}>Poner en el menú</button>${missing.length ? `<button class="btn" ${act('dish-buy', { id: dish.id })}>Comprar lo que falta</button>` : ''}</div></article>`).join('')}</div>${ideas.length > shown.length ? `<button class="link" ${act('all-ideas')}>Ver los ${ideas.length} platos</button>` : ''}`
+        : empty('Carguen los platos que suelen comer con sus ingredientes. La app los ordena según lo que haya en casa y les dice qué falta.', act('dish-edit'), 'Cargar el primer plato')}
+      ${often.length ? `<div class="often"><span class="mute">Ya los pusieron en el menú:</span>${often.map(n => `<button class="chip" ${act('dish-edit', { name: n })}>${icon('plus')}${esc(n)}</button>`).join('')}</div>` : ''}</section>
+    <div class="cols even">${shelf('heladera', 'Heladera', 'Huevos, queso, pollo')}${shelf('despensa', 'Despensa', 'Arroz, fideos, atún')}</div>
+    <section class="panel"><div class="sh"><h2>Menú de la semana</h2>${prev && !any ? `<button class="link" ${act('meals-copy')}>Repetir el de la semana pasada</button>` : ''}</div>
+    <div class="meals"><div class="meal meal-h" aria-hidden="true"><span></span>${MEALS.map(m => `<span>${m[1]}</span>`).join('')}</div>${days.map(d => `<div class="meal ${d === t ? 'now' : ''}"><b>${cap(dayName(d))} ${dayNum(d)}</b>${MEALS.map(([k, n]) => `<input data-mark="m|${d}|${k}" value="${esc(mark(`m|${d}|${k}`))}" placeholder="${n}" aria-label="${n} del ${longDate(d)}" list="dish-names">`).join('')}</div>`).join('')}</div>
+    <datalist id="dish-names">${dishes.map(d => `<option value="${esc(d.name)}">`).join('')}</datalist></section>`;
+}
+const editDish = (d = {}) => openSheet(d.id ? 'Editar plato' : 'Nuevo plato', `${field('Plato', `<input name="name" value="${esc(d.name)}" maxlength="80" placeholder="Tortilla de papas">`)}
+  ${field('Ingredientes', `<textarea name="ing" rows="4" placeholder="Huevos, papas, cebolla">${esc((d.ing || []).join(', '))}</textarea>`, 'Separados por comas. No hace falta poner sal, aceite ni lo que siempre hay.')}`, f => {
+  put('dishes', { id: d.id, name: need(f.get('name'), 'Ponele un nombre.'), ing: L.splitItems(f.get('ing')) }); commit();
+}, delBtn('dishes', d.id, 'El plato'));
+function planDish(id) {
+  const d = find('dishes', id), from = today(), days = [...Array(10)].map((_, i) => addDays(from, i));
+  const free = days.flatMap(x => MEALS.map(([k]) => [x, k])).find(([x, k]) => !mark(`m|${x}|${k}`)) || [from, 'c'];
+  openSheet(esc(d.name), `<div class="two">${field('Día', `<select name="d">${days.map(x => `<option value="${x}" ${x === free[0] ? 'selected' : ''}>${cap(dayName(x))} ${dayNum(x)}</option>`).join('')}</select>`)}${field('Comida', `<select name="k">${MEALS.map(([k, n]) => `<option value="${k}" ${k === free[1] ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}</div>`, f => {
+    setMark(`m|${f.get('d')}|${f.get('k')}`, d.name); commit(); toast(`${d.name}, ${relDate(f.get('d'))}.`);
+  });
+}
+function addToShop(items) {
+  const has = all('shop').filter(x => !x.done), ids = items.filter(i => !has.some(h => L.norm(h.text) === L.norm(i))).map(x => put('shop', { text: x, done: false }).id);
+  commit(); return ids.length;
+}
+function addToPantry(items, place) {
+  for (const text of items) if (!all('pantry').some(p => L.norm(p.text) === L.norm(text))) put('pantry', { text, place: place || (L.isCold(text) ? 'heladera' : 'despensa') });
 }
 
 /* ---------- Fechas ---------- */
@@ -413,11 +477,12 @@ function vSettings() {
     ${field('Moneda', `<select data-mark="s|cur">${['€', '$', 'US$', '£'].map(c => `<option ${c === currency() ? 'selected' : ''}>${c}</option>`).join('')}</select>`)}
     ${field('Apariencia', `<select id="theme">${[['', 'Como el dispositivo'], ['light', 'Clara'], ['dark', 'Oscura']].map(([v, n]) => `<option value="${v}" ${(St.pref('theme') || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}</section>
   <section><h2>Tu pareja</h2><p>${together() ? `Comparten la casa: ${esc(people().map(p => p.name).join(' y '))}.` : 'Todavía estás en modo individual.'}</p>
-    <p class="mute">Se comparten el calendario, las fechas, la casa, el súper y las comidas. La plata, las notas, el diario, los hábitos y las metas son solo tuyos. Una tarea o fecha marcada como privada tampoco se comparte.</p>
+    <p class="mute">Se comparten el calendario, las alertas, las fechas, la casa, el súper, las comidas y la plata. Las notas, el diario, los hábitos y las metas son solo tuyos. Una tarea, fecha o movimiento marcado como privado tampoco se comparte.</p>
     <div class="btns"><button class="btn" ${act('invite')}>${together() ? 'Hacer otra invitación' : 'Invitar a tu pareja'}</button></div></section>
   <section><h2>Sincronización</h2><p>${St.hasToken() ? `Conectada a ${esc(r.owner)}/${esc(r.repo)}. ` : ''}${syncLabel()}.${S.msg ? ` <span class="late">${esc(S.msg)}</span>` : ''}</p>
     <div class="btns">${St.hasToken() ? `<button class="btn" ${act('sync')}>Sincronizar ahora</button>` : ''}<button class="btn" ${act('token')}>${St.hasToken() ? 'Cambiar token' : 'Conectar con GitHub'}</button></div></section>
   <section><h2>Seguridad</h2><p class="mute">Con el código de recuperación podés elegir otra contraseña si te olvidás la tuya.</p><div class="btns"><button class="btn" ${act('code')}>${S.data.rec ? 'Ver mi código de recuperación' : 'Crear código de recuperación'}</button><button class="btn" ${act('pw')}>Cambiar contraseña</button><button class="btn" ${act('lock')}>Bloquear ahora</button><button class="btn danger" ${act('disconnect')}>Desconectar este dispositivo</button></div></section>
+  <section><h2>Dictado</h2><p class="mute">${V.canDictate ? 'Tocá el micrófono de cualquier cuadro de texto y hablá. El de Hoy además lo guarda donde corresponde. El navegador puede mandar el audio a Google, Apple o Microsoft para convertirlo en texto; esta app no lo guarda.' : 'Este navegador no permite dictar desde la página. Probá con Chrome, o usá el micrófono del teclado del celular.'}</p></section>
   <section><h2>Copia de seguridad</h2><p class="mute">El archivo se descarga sin cifrar: guardalo en un lugar privado.</p><div class="btns"><button class="btn" ${act('export')}>Descargar copia</button><label class="btn">Recuperar una copia<input type="file" id="import" accept="application/json,.json" class="sr"></label></div></section></div>`;
 }
 
@@ -484,9 +549,9 @@ const editMove = (m = { kind: 'out' }) => openSheet(m.id ? 'Editar movimiento' :
   <div class="seg"><label><input type="radio" name="kind" value="out" ${m.kind === 'out' ? 'checked' : ''}><span>Gasto</span></label><label><input type="radio" name="kind" value="in" ${m.kind === 'in' ? 'checked' : ''}><span>Ingreso</span></label></div>
   <div class="two">${field(`Cuánto (${esc(currency())})`, `<input name="amount" inputmode="decimal" autocomplete="off" value="${m.amount ? String(m.amount).replace('.', ',') : ''}">`)}${field('Día', `<input type="date" name="date" value="${esc(m.date || today())}">`)}</div>
   ${field('Detalle', `<input name="note" value="${esc(m.note)}" maxlength="120">`)}
-  <div class="only-out">${field('Categoría', `<select name="cat"><option value="">Según el detalle</option>${Object.entries(L.CATS).map(([k, c]) => `<option value="${k}" ${k === m.cat ? 'selected' : ''}>${c.name}</option>`).join('')}</select>`)}</div>`, f => {
+  <div class="only-out">${field('Categoría', `<select name="cat"><option value="">Según el detalle</option>${Object.entries(L.CATS).map(([k, c]) => `<option value="${k}" ${k === m.cat ? 'selected' : ''}>${c.name}</option>`).join('')}</select>`)}</div>${whoSelect(m, S.data.me, 'De quién')}`, f => {
   const amount = L.parseAmount(f.get('amount')), note = f.get('note').trim(), kind = f.get('kind'); if (!(amount > 0)) throw new Error('Poné un importe mayor a cero.');
-  put('moves', { id: m.id, kind, amount, note, date: f.get('date') || today(), cat: kind === 'out' ? f.get('cat') || L.guessCat(note) : '' }); commit();
+  putWho('moves', m, { kind, amount, note, date: f.get('date') || today(), cat: kind === 'out' ? f.get('cat') || L.guessCat(note) : m.kind === 'in' ? m.cat || '' : '' }, f.get('who')); commit();
 }, delBtn('moves', m.id, 'El movimiento'));
 
 const editBudget = () => openSheet('Presupuesto por mes', `<p class="mute">Dejá vacías las que no quieras limitar.</p>${Object.entries(L.CATS).map(([k, c]) => field(c.name, `<input name="${k}" inputmode="decimal" value="${mark(`b|${k}`) ? String(mark(`b|${k}`)).replace('.', ',') : ''}">`)).join('')}`, f => {
@@ -495,6 +560,11 @@ const editBudget = () => openSheet('Presupuesto por mes', `<p class="mute">Dejá
 const editNote = (n = {}) => openSheet(n.id ? 'Nota' : 'Nueva nota', `${field('Texto', `<textarea name="text" rows="9">${esc(n.text)}</textarea>`)}<label class="check"><input type="checkbox" name="pin" ${n.pin ? 'checked' : ''}> Dejar fija arriba</label>`, f => {
   put('notes', { id: n.id, text: need(f.get('text'), 'La nota está vacía.'), pin: !!f.get('pin') }); commit();
 }, delBtn('notes', n.id, 'La nota'));
+const editAlert = (a = {}) => openSheet(a.id ? 'Editar alerta' : 'Nueva alerta', `${field('Qué hay que recordar', `<input name="text" value="${esc(a.text)}" maxlength="160" placeholder="Sacar la basura">`)}
+  <div class="two">${field('Día', `<input type="date" name="date" value="${esc(a.date || today())}">`)}${field('Hora (opcional)', `<input type="time" name="time" value="${esc(a.time)}">`)}</div>
+  ${field('Repetir', `<select name="repeat">${Object.entries(L.REPEATS).map(([k, n]) => `<option value="${k}" ${k === (a.repeat || '') ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}${whoSelect(a, '')}`, f => {
+  putWho('alerts', a, { text: need(f.get('text'), 'Escribí la alerta.'), date: f.get('date') || today(), time: f.get('time'), repeat: f.get('repeat') }, f.get('who')); commit();
+}, delBtn('alerts', a.id, 'La alerta'));
 const editDate = (d = {}) => openSheet(d.id ? 'Editar fecha' : 'Nueva fecha', `${field('Qué es', `<input name="title" value="${esc(d.title)}" maxlength="120" placeholder="Cumpleaños de Ana">`)}${field('Día', `<input type="date" name="date" value="${esc(d.date)}">`)}
   <label class="check"><input type="checkbox" name="yearly" ${d.yearly ? 'checked' : ''}> Se repite todos los años</label>${whoSelect(d, '')}`, f => {
   putWho('dates', d, { title: need(f.get('title'), 'Escribí qué es.'), date: need(f.get('date'), 'Elegí el día.'), yearly: !!f.get('yearly') }, f.get('who')); commit();
@@ -575,16 +645,26 @@ const ACTIONS = {
   'goal-edit': d => editGoal(d.id && find('goals', d.id) || undefined),
   'goal-add': d => { const g = find('goals', d.id); put('goals', { id: g.id, now: Math.max(0, Math.round((g.now + g.step * d.n) * 100) / 100) }); commit(); },
   'move-edit': d => editMove(d.id && find('moves', d.id) || undefined),
-  budget: editBudget,
+  budget: editBudget, speak: () => speak($('#cap')),
+  'alert-edit': d => editAlert(d.id && find('alerts', d.id) || undefined),
+  'alert-ok': d => { const k = `x|${d.id}|${today()}`; setMark(k, true); commit(); toast('Alerta lista.', 'Deshacer', () => { setMark(k, false); commit(); }); },
+  span: () => { UI.month = UI.month.length === 4 ? (today().startsWith(UI.month) ? today().slice(0, 7) : UI.month + '-12') : UI.month.slice(0, 4); render(true); },
+  'all-moves': () => { UI.allMoves = true; render(true); },
   'note-edit': d => editNote(d.id && find('notes', d.id) || undefined),
   'date-edit': d => editDate(d.id && find('dates', d.id) || undefined),
   shop: d => { put('shop', { id: d.id, done: !find('shop', d.id).done }); commit(); },
   'shop-clear': () => { const ids = all('shop').filter(x => x.done).map(x => x.id); ids.forEach(id => put('shop', { id, deleted: true })); commit(); toast('Lista ordenada.', 'Deshacer', () => { ids.forEach(id => put('shop', { id, deleted: false })); commit(); }); },
   mood: d => { const k = `jm|${today()}`; setMark(k, mark(k) === +d.i ? null : +d.i); commit(); },
   journal,
+  'dish-edit': d => editDish(d.id ? find('dishes', d.id) : { name: d.name }), 'dish-plan': d => planDish(d.id),
+  'dish-buy': d => { const n = addToShop(L.dishIdeas([find('dishes', d.id)], all('pantry'))[0].missing); toast(n ? `${plural(n, 'cosa agregada', 'cosas agregadas')} a la lista del súper.` : 'Ya estaba todo en la lista del súper.'); },
+  'all-ideas': () => { UI.allIdeas = true; render(true); },
+  used: d => { const p = find('pantry', d.id); put('pantry', { id: p.id, deleted: true }); commit(); toast(`Se terminó: ${p.text}.`, 'Sumar al súper', () => { addToShop([p.text]); toast('Agregado a la lista del súper.'); }); },
+  'shop-store': () => { const xs = all('shop').filter(x => x.done); addToPantry(xs.map(x => x.text)); xs.forEach(x => put('shop', { id: x.id, deleted: true })); commit(); toast('Guardado en heladera y despensa.'); },
   'meals-copy': () => { for (let i = 0; i < 7; i++) MEALS.forEach(([k]) => { const d = addDays(UI.week, i), v = mark(`m|${addDays(d, -7)}|${k}`); if (v) setMark(`m|${d}|${k}`, v); }); commit(); },
   step: d => {
     if (d.what === 'week') UI.week = +d.n ? addDays(UI.week, 7 * d.n) : L.mondayOf(today());
+    else if (UI.month.length === 4) UI.month = +d.n ? String(+UI.month + +d.n) : today().slice(0, 7);
     else UI.month = +d.n ? L.addMonths(UI.month + '-01', +d.n).slice(0, 7) : today().slice(0, 7);
     render(true);
   },
@@ -607,6 +687,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 $('#view').addEventListener('submit', e => {
   e.preventDefault(); const text = new FormData(e.target).get('text');
   if (e.target.dataset.form === 'capture') capture(text);
+  if (e.target.dataset.form === 'pantry') { const place = e.target.dataset.place, xs = L.splitItems(text); if (!xs.length) return; addToPantry(xs, place); commit(); $('#pan-' + place).focus(); }
   if (e.target.dataset.form === 'home') {
     const p = L.parseCapture(text, today()); if (!p) return;
     const x = p.type === 'task' ? p : { title: cap(text.trim()), date: '', time: '', repeat: '', star: false };
@@ -619,6 +700,8 @@ $('#view').addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.mark) { setMark(el.dataset.mark, el.value.trim()); if (el.dataset.mark === 's|name' && el.value.trim()) setMark('p|' + S.data.me, el.value.trim()); St.changed(); }
   if (el.id === 'theme') { St.pref('theme', el.value || null); applyTheme(); }
+  if (el.id === 'payer') { UI.payer = el.value; render(true); }
+  if (el.id === 'statement' && el.files[0]) { const f = el.files[0]; el.value = ''; loadStatement(f); }
   if (el.id === 'attach' && el.files[0]) { const f = el.files[0]; el.value = ''; pickFile(f); }
   if (el.id === 'import' && el.files[0]) {
     try {
@@ -636,6 +719,43 @@ function toast(msg, label, fn) {
   if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } // por encima de las ventanas
   if (label) $('button', t).onclick = () => { t.hidden = true; fn(); };
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, label ? 6000 : 3500);
+}
+
+/* ---------- dictado: un micrófono que acompaña al cuadro de texto en uso ---------- */
+const mic = document.createElement('button');
+mic.type = 'button'; mic.className = 'mic'; mic.innerHTML = icon('mic'); mic.hidden = true;
+let micFor = null;
+function placeMic() {
+  if (!micFor?.isConnected) { mic.hidden = true; micFor = null; return; }
+  const r = micFor.getBoundingClientRect(), box = micFor.closest('.sheet-b')?.getBoundingClientRect();
+  mic.style.left = r.right - 48 + 'px'; mic.style.top = (micFor.tagName === 'TEXTAREA' ? r.top + 4 : r.top + r.height / 2 - 22) + 'px';
+  mic.hidden = !!box && (r.top + 24 < box.top || r.top + 24 > box.bottom);
+}
+function micLabel() {
+  const on = V.dictating();
+  for (const b of [mic, $('.cap-mic')]) if (b) { const live = on && (b === mic ? on === micFor : on.id === 'cap'); b.classList.toggle('live', !!live); b.setAttribute('aria-label', live ? 'Terminar de dictar' : 'Dictar'); }
+}
+function speak(el) {
+  if (!el) return;
+  if (V.dictating() === el) return V.stopDictation();
+  const capt = el.id === 'cap'; if (capt) { el.value = ''; UI.draft = ''; }
+  V.dictate(el, ({ said, error }) => {
+    micLabel(); $('#toast').hidden = true;
+    if (error) toast(error); else if (capt && said) { el.blur(); capture(el.value, true); }
+    if (pending) render();
+  });
+  micLabel(); if (V.dictating()) toast(capt ? 'Te escucho. Por ejemplo: «mañana a las 15 dentista».' : 'Te escucho. Tocá el micrófono para terminar.');
+}
+if (V.canDictate) {
+  mic.addEventListener('pointerdown', e => e.preventDefault()); mic.addEventListener('mousedown', e => e.preventDefault()); // no le saca el foco al cuadro
+  mic.addEventListener('click', () => speak(micFor));
+  document.addEventListener('focusin', e => {
+    if (e.target === mic || e.target.id === 'cap' || !V.isTextBox(e.target) || e.target.closest('#gate')) { if (e.target !== mic) { micFor = null; mic.hidden = true; } return; }
+    micFor = e.target; micFor.classList.add('has-mic'); (micFor.closest('dialog') || document.body).append(mic); placeMic(); setTimeout(placeMic, 350); micLabel();
+  });
+  document.addEventListener('focusout', () => setTimeout(() => { if (micFor && document.activeElement !== micFor && document.activeElement !== mic && V.dictating() !== micFor) { micFor = null; mic.hidden = true; } }, 150));
+  document.addEventListener('scroll', placeMic, true); addEventListener('resize', placeMic);
+  sheet.addEventListener('submit', V.cancelDictation, true); sheet.addEventListener('close', V.cancelDictation);
 }
 
 /* ---------- entrada ---------- */
@@ -694,22 +814,22 @@ function gateInvite() {
 function enter() { navigator.storage?.persist?.(); // le pide al navegador que no borre la sesión guardada
   $('#gate').hidden = true; $('#app').hidden = false; gateBody.innerHTML = ''; render(true); }
 
-/* ---------- cielo, tema y sincronización de fondo ---------- */
+/* ---------- reloj, tema y sincronización de fondo ---------- */
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
-function applyTheme() { document.documentElement.dataset.theme = St.pref('theme') || (darkMq.matches ? 'dark' : 'light'); }
+function applyTheme() { document.documentElement.dataset.theme = St.pref('theme') || (darkMq.matches ? 'dark' : 'light'); $('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#121614' : '#FFFFFF'; }
+applyTheme();
 darkMq.addEventListener('change', applyTheme);
-const paintSky = () => { document.body.dataset.sky = SKY(hourNow()); };
-paintSky();
+/* el reloj se mueve solo; al cambiar el minuto se redibuja Hoy, así las alertas se marcan a su hora */
+setInterval(() => { const c = $('#clock'); if (document.hidden || !S.data || !c || c.textContent === clock()) return; c.textContent = clock(); if (!sheet.open) render(); }, 2000);
 St.on({
   render: () => render(),
   state: () => { document.querySelectorAll('.sync').forEach(b => { b.dataset.state = S.state; $('span', b).textContent = syncLabel(); }); if (UI.view === 'ajustes' && S.data) render(); },
   lock: () => { closeSheet(); $('#toast').hidden = true; $('#view').innerHTML = ''; UI.view = 'hoy'; UI.draft = ''; boot(); }
 });
 setInterval(() => {
-  paintSky(); if (document.hidden || !S.data) return;
-  if (UI.view === 'hoy' && !sheet.open) render(); St.pull();
+  if (!document.hidden && S.data) St.pull();
 }, 60000);
-document.addEventListener('visibilitychange', () => { if (!S.data) return; if (document.hidden) { if (St.dirty()) St.sync(); } else { paintSky(); render(); St.pull(); } });
+document.addEventListener('visibilitychange', () => { if (!S.data) return; if (document.hidden) { if (St.dirty()) St.sync(); } else { render(); St.pull(); } });
 addEventListener('online', () => St.pull());
 addEventListener('beforeunload', e => { if (S.data && St.hasToken() && St.dirty()) { St.sync(); e.preventDefault(); } });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

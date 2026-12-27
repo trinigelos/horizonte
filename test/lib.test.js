@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -56,12 +56,12 @@ test('fechas', () => {
   assert.equal(mondayOf(T), '2026-12-21');
 });
 test('lo privado nunca entra en la parte compartida', () => {
-  const d = { me: 'yo', casaKey: 'k', tasks: [{ id: 'b' }, { id: 'a', priv: true }], dates: [], shop: [{ id: 's' }], chores: [], habits: [{ id: 'h' }], goals: [], moves: [{ id: 'm' }], notes: [{ id: 'n' }],
-    marks: { 'jt|2026-12-27': { v: 'x', t: 1 }, 'b|super': { v: 1, t: 1 }, 's|name': { v: 'x', t: 1 }, 'h|h|1': { v: 1, t: 1 }, 'c|1|2': { v: 1, t: 1 }, 'm|1|a': { v: 1, t: 1 } } };
+  const d = { pantry: [], me: 'yo', casaKey: 'k', tasks: [{ id: 'b' }, { id: 'a', priv: true }], dates: [], shop: [{ id: 's' }], chores: [], habits: [{ id: 'h' }], goals: [], moves: [{ id: 'm', priv: true }, { id: 'mm' }], notes: [{ id: 'n' }],
+    marks: { 'jt|2026-12-27': { v: 'x', t: 1 }, 'b|super': { v: 1, t: 1 }, 's|cur': { v: '€', t: 1 }, 's|name': { v: 'x', t: 1 }, 'h|h|1': { v: 1, t: 1 }, 'c|1|2': { v: 1, t: 1 }, 'm|1|a': { v: 1, t: 1 } } };
   const casa = part(d, 'casa');
-  assert.deepEqual(casa.tasks.map(t => t.id), ['b']); assert.equal(casa.shop.length, 1);
-  for (const c of ['habits', 'goals', 'moves', 'notes']) assert.equal(casa[c].length, 0);
-  assert.deepEqual(Object.keys(casa.marks), ['c|1|2', 'm|1|a']); assert.equal(casa.casaKey, undefined);
+  assert.deepEqual(casa.tasks.map(t => t.id), ['b']); assert.equal(casa.shop.length, 1); assert.deepEqual(casa.moves.map(t => t.id), ['mm']);
+  for (const c of ['habits', 'goals', 'notes']) assert.equal(casa[c].length, 0);
+  assert.deepEqual(Object.keys(casa.marks), ['b|super', 'c|1|2', 'm|1|a', 's|cur']); assert.equal(casa.casaKey, undefined);
   const j = join(part(d, 'priv'), casa);
   assert.equal(JSON.stringify(part(j, 'casa')), JSON.stringify(casa)); assert.equal(JSON.stringify(part(j, 'priv')), JSON.stringify(part(d, 'priv')));
   assert.equal(p('mañana regalo sorpresa privado').priv, true); assert.equal(p('mañana regalo sorpresa privado').title, 'Regalo sorpresa');
@@ -77,6 +77,23 @@ test('horarios de un adjunto caen en su semana', () => {
   const M = '2027-01-04', d = s => parseInWeek(s, M)?.date;
   assert.equal(d('lunes 19hs entrenamiento'), '2027-01-04'); assert.equal(d('sábado 15:30 partido'), '2027-01-09'); assert.equal(d('domingo descanso'), '2027-01-10');
   assert.equal(d('6/1 gimnasio'), '2027-01-06'); assert.equal(d('20/1 gimnasio'), undefined); assert.equal(d('entrenamiento 19hs'), undefined); assert.equal(d('hoy partido'), undefined);
+});
+test('pasar de privado a compartido no duplica: gana lo más nuevo', () => {
+  const j = join({ moves: [{ id: '1', note: 'viejo', updated: 1 }], marks: { 'b|super': { v: 1, t: 1 } } }, { moves: [{ id: '1', note: 'nuevo', updated: 2 }], marks: { 'b|super': { v: 2, t: 2 } } });
+  assert.deepEqual(j.moves.map(m => m.note), ['nuevo']); assert.equal(j.marks['b|super'].v, 2);
+});
+test('qué cocinar con lo que hay', () => {
+  assert.ok(sameFood('Tomates cherry', 'tomate')); assert.ok(sameFood('huevos', 'Huevo')); assert.ok(!sameFood('salsa de tomate', 'tomate')); assert.ok(!sameFood('pan', 'panceta'));
+  const ideas = dishIdeas([{ name: 'Tarta', ing: ['Acelga', 'Tapa de tarta'] }, { name: 'Tortilla', ing: ['Huevos', 'Papas'] }, { name: 'Pasta', ing: ['Fideos', 'Tomate', 'Queso'] }], ['huevo', 'papa', 'fideos'].map(text => ({ text })));
+  assert.deepEqual(ideas.map(i => [i.dish.name, i.missing.length]), [['Tortilla', 0], ['Pasta', 2], ['Tarta', 2]]);
+  assert.deepEqual(splitItems('leche, pan;  huevos\n'), ['Leche', 'Pan', 'Huevos']); assert.ok(isCold('Queso rallado')); assert.ok(!isCold('Arroz'));
+});
+test('alertas del día', () => {
+  task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });
+  task('recordar mañana pagar la luz privado', { type: 'alert', text: 'Pagar la luz', date: '2026-12-28', priv: true });
+  task('alerta tomar vitaminas todos los días', { type: 'alert', repeat: 'daily' });
+  assert.ok(alertOn({ date: T }, T)); assert.ok(!alertOn({ date: T }, '2026-12-28')); assert.ok(alertOn({ date: T, repeat: 'daily' }, '2027-02-01')); assert.ok(!alertOn({ date: T, repeat: 'daily' }, '2026-12-26'));
+  assert.ok(alertOn({ date: T, repeat: 'weekly' }, '2027-01-03')); assert.ok(alertOn({ date: '2027-01-31', repeat: 'monthly' }, '2027-02-28')); assert.ok(!alertOn({ date: '2027-01-31', repeat: 'monthly' }, '2027-03-28'));
 });
 test('limpiezas de la casa', () => {
   const w = { freq: 'weekly', day: 4 }; // jueves

@@ -39,16 +39,20 @@ export function occurrence(item, today) {
 
 /* ---------- plata ---------- */
 export const CATS = {
-  super: { name: 'Súper y comida', words: 'super supermercado verduleria carniceria panaderia almacen mercado comida coop conad lidl esselunga' },
-  casa: { name: 'Casa y servicios', words: 'alquiler luz gas agua internet expensas casa mueble ferreteria telefono' },
-  transporte: { name: 'Transporte', words: 'nafta tren bus colectivo taxi uber subte auto peaje estacionamiento pasaje pasajes' },
-  salidas: { name: 'Salidas', words: 'cafe bar restaurante cena almuerzo cine pizza birra cerveza helado teatro' },
-  salud: { name: 'Salud', words: 'farmacia medico dentista remedio remedios gimnasio psicologa terapia' },
-  compras: { name: 'Ropa y compras', words: 'ropa zapatillas zapatos regalo libro amazon zara' },
+  super: { name: 'Supermercado', words: 'super supermercado verduleria carniceria panaderia almacen mercado comida coop conad lidl esselunga despar carrefour pam aldi eurospin penny iper ipercoop superstore gigante crai sigma famila market macelleria' },
+  casa: { name: 'Vivienda y servicios', words: 'alquiler affitto canone luz gas agua internet expensas casa telefono iren enel eni hera a2a plenitude immobiliare condominio' },
+  hogar: { name: 'Hogar', words: 'mueble muebles ferreteria ikea colchon brico leroy bricocenter' },
+  transporte: { name: 'Transporte y viajes', words: 'nafta tren bus colectivo taxi uber subte auto peaje estacionamiento pasaje pasajes trenitalia italo flixbus ryanair easyjet autostrada autostrade telepass easypark dott ridemovi carburanti distributore q8 tamoil booking airbnb hotel parking' },
+  salidas: { name: 'Restaurantes y delivery', words: 'cafe bar restaurante ristorante trattoria pizzeria piadineria cena almuerzo pizza birra cerveza helado gelateria glovo deliveroo sushi kebab autogrill mcdonald burger' },
+  ocio: { name: 'Deporte y ocio', words: 'cine cinema teatro piscina palestra gimnasio decathlon entradas ticketone museo' },
+  salud: { name: 'Salud', words: 'farmacia medico dentista dentistico remedio remedios psicologa psico terapia parafarmacia ospedale ausl' },
+  compras: { name: 'Compras', words: 'ropa zapatillas zapatos regalo libro amazon amzn zara shein vinted bershka nike adidas primark' },
+  subs: { name: 'Suscripciones y teléfono', words: 'netflix spotify google icloud apple prime ionos vodafone lycamobile iliad tim windtre fastweb lightroom adobe openai disney' },
   otros: { name: 'Otros', words: '' }
 };
 export function guessCat(text) {
-  const words = norm(text).split(/[^a-z0-9ñ]+/);
+  const words = norm(text).split(/[^a-z0-9]+/);
+  if (/amazon prime|prime video/.test(norm(text))) return 'subs';
   for (const [id, c] of Object.entries(CATS)) if (c.words.split(' ').some(w => w && words.includes(w))) return id;
   return 'otros';
 }
@@ -133,6 +137,10 @@ export function parseCapture(raw, today) {
   const text = String(raw || '').trim();
   if (!text) return null;
   let m;
+  if ((m = text.match(/^(?:alertas?|avisos?|recordatorio|recordar)\s*:?\s+(.+)$/isu))) {
+    const secret = rx('privad[oa]|solo para m[ií]'), t = takeTime(m[1]), d = takeDate(t.text, today), body = tidy(d.text.replace(secret, ' ').replace(/!+/g, ' '));
+    return body ? { type: 'alert', text: body, date: d.date || today, time: t.time, repeat: d.repeat, priv: secret.test(d.text) } : null;
+  }
   if ((m = text.match(/^(?:nota|idea)\s*[:\s]\s*(.+)$/isu))) return { type: 'note', text: m[1].trim() };
 
   m = text.match(/^(gast[eé]|pagu[eé]|cobr[eé]|ingres[oó]|me pagaron)\s+(.*)$/isu);
@@ -167,6 +175,15 @@ export function parseInWeek(text, monday) {
   return p && p.type === 'task' && p.date >= monday && p.date <= addDays(monday, 6) && new RegExp(L + '(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\\d{1,2}/\\d{1,2}|\\d{1,2} de \\p{L}+)' + R, 'iu').test(text) ? p : null;
 }
 
+/* ¿la alerta suena ese día? */
+export function alertOn(a, day) {
+  if (!a.date || day < a.date) return false;
+  if (a.repeat === 'daily') return true;
+  if (a.repeat === 'weekly') return parseD(day).getDay() === parseD(a.date).getDay();
+  if (a.repeat === 'monthly') return addMonths(day.slice(0, 7) + '-01', 0, parseD(a.date).getDate()) === day;
+  return day === a.date;
+}
+
 /* ---------- hábitos ---------- */
 /* Racha: días programados seguidos cumplidos. Si hoy todavía no está hecho, no la corta. */
 export function streak(days, isDone, today) {
@@ -193,7 +210,7 @@ export function suggest(tasks, today, skip = []) {
 }
 
 /* ---------- datos ---------- */
-export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores', 'files'];
+export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores', 'files', 'pantry', 'dishes', 'alerts'];
 export function normalize(d) {
   const out = d && typeof d === 'object' ? { ...d } : {};
   out.v = out.v || 1;
@@ -214,6 +231,26 @@ export function merge(a, b, now = Date.now()) {
   return out;
 }
 
+/* ---------- comidas ---------- */
+const stem = w => w.length > 3 ? w.replace(/s$/, '').replace(/e$/, '') : w;
+const FILLER = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'en', 'para', 'un', 'una', 'y', 'al', 'gr', 'g', 'kg', 'ml', 'l']);
+const words = s => norm(s).split(/[^a-z]+/).filter(w => w && !FILLER.has(w)).map(stem);
+/* ¿es lo mismo? "tomates cherry" sirve para "tomate"; "salsa de tomate" no, porque lo principal es la salsa */
+export function sameFood(have, need) {
+  const a = words(have), b = words(need);
+  return !!a.length && !!b.length && a[0] === b[0] && (b.every(w => a.includes(w)) || a.every(w => b.includes(w)));
+}
+export const splitItems = s => String(s || '').split(/[,\n;]+/).map(x => cap(x.replace(/\s+/g, ' ').trim())).filter(Boolean);
+/* platos ordenados por lo que falta; los que no usan nada de lo que hay van al final */
+export function dishIdeas(dishes, pantry) {
+  return dishes.map(d => {
+    const have = d.ing.filter(i => pantry.some(p => sameFood(p.text, i)));
+    return { dish: d, have, missing: d.ing.filter(i => !have.includes(i)) };
+  }).sort((a, b) => !a.have.length - !b.have.length || a.missing.length - b.missing.length || b.have.length - a.have.length);
+}
+const COLD = 'leche queso yogur manteca huevo carne pollo pescado jamon salchicha crema verdura lechuga tomate zanahoria rucula espinaca brocoli zapallito hamburguesa milanesa salmon mozzarella ricota fiambre pepino apio frutilla'.split(' ');
+export const isCold = s => words(s).some(w => COLD.some(c => stem(c) === w));
+
 /* ---------- código de recuperación ---------- */
 const ABC = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789'; // 32 signos, sin I, L, O ni U para no confundirlos
 export const makeCode = bytes => [...bytes].map(b => ABC[b % 32]).join('').replace(/.{4}(?=.)/g, '$&-');
@@ -221,8 +258,8 @@ export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g
 
 /* ---------- compartido y privado ---------- */
 /* Lo que ven los dos va en "casa"; lo demás, en la parte privada de cada persona. */
-const SHARED = ['shop', 'chores', 'files'], MIXED = ['tasks', 'dates']; // las mixtas son compartidas salvo que tengan priv
-const sharedMark = k => /^(m|c|p)\|/.test(k); // comidas, limpiezas y nombres
+const SHARED = ['shop', 'chores', 'files', 'pantry', 'dishes'], MIXED = ['tasks', 'dates', 'moves', 'alerts']; // las mixtas son compartidas salvo que tengan priv
+const sharedMark = k => /^(m|c|p|b|k)\||^s\|cur$/.test(k); // comidas, limpiezas, nombres, presupuesto, comercios y moneda
 /* Devuelve la parte pedida siempre en el mismo orden, para poder comparar dos copias como texto. */
 export function part(data, which) {
   const casa = which === 'casa', out = { v: 1 };
@@ -236,7 +273,13 @@ export function part(data, which) {
 export function join(priv, casa) {
   const out = { v: 1, me: priv.me, casaKey: priv.casaKey, rec: priv.rec };
   priv = normalize(priv); casa = normalize(casa);
-  for (const c of COLLECTIONS) out[c] = [...priv[c], ...casa[c]];
-  out.marks = { ...casa.marks, ...priv.marks };
+  // si algo quedó en las dos partes (por ejemplo, porque pasó de privado a compartido), gana lo más nuevo
+  for (const c of COLLECTIONS) {
+    const map = new Map();
+    for (const x of [...priv[c], ...casa[c]]) { const y = map.get(x.id); if (!y || (x.updated || 0) >= (y.updated || 0)) map.set(x.id, x); }
+    out[c] = [...map.values()];
+  }
+  out.marks = { ...priv.marks };
+  for (const [k, v] of Object.entries(casa.marks)) if (!out.marks[k] || v.t >= out.marks[k].t) out.marks[k] = v;
   return out;
 }
