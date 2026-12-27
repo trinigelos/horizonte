@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { guessCat } from '../js/lib.js';
 import { readDate, readAmount, readCsv, fromTable, fromPdf } from '../js/bank.js';
 
 const short = r => r.moves.map(m => [m.date, m.kind, m.amount, m.note, m.cat, m.own]);
@@ -37,4 +38,9 @@ test('PDF con importes con signo y descripción en varias líneas', () => {
     ...row(40, [20, '03/07/26'], [70, '04/07/26'], [130, 'PAGAMENTO VISA DEBIT'], [450, '-7,00']), ...row(50, [130, 'TRENITALIA ROMA']),
     ...row(70, [20, 'Rossi'], [300, '05.07.2026'], [450, '+10,00€']), ...row(90, [20, 'Saldo al'], [300, '31.07.2026'], [450, '99,00€'])], 'n26.pdf');
   assert.deepEqual(short(r), [['2026-07-01', 'out', 41.66, 'Lidl Italia', 'super', false], ['2026-07-03', 'out', 7, 'PAGAMENTO VISA DEBIT TRENITALIA ROMA', 'transporte', false], ['2026-07-05', 'in', 10, 'Rossi', 'i-otros', false]]);
+});
+test('viajes, transporte y lujos', () => {
+  const r = fromTable([{ name: 'Gastos', rows: [['Fecha', 'Cuenta', 'Descripción', 'Sección', 'Importe'], ['01/07/2026', 'N26', 'Ryanair', 'Transporte y viajes', 60], ['02/07/2026', 'N26', 'Trenitalia', 'Transporte y viajes', 9], ['03/07/2026', 'N26', 'Algo', 'Lujos', 30], ['04/07/2026', 'N26', 'Hotel Sol', 'Viajes', 80]] }], 'f.xlsx');
+  assert.deepEqual(r.moves.map(m => m.cat), ['viajes', 'transporte', 'lujos', 'viajes']);
+  assert.equal(guessCat('cena lujo'), 'lujos'); assert.equal(guessCat('Booking.com'), 'viajes'); assert.equal(guessCat('peaje auto'), 'transporte');
 });

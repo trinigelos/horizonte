@@ -42,16 +42,19 @@ export const CATS = {
   super: { name: 'Supermercado', words: 'super supermercado verduleria carniceria panaderia almacen mercado comida coop conad lidl esselunga despar carrefour pam aldi eurospin penny iper ipercoop superstore gigante crai sigma famila market macelleria' },
   casa: { name: 'Vivienda y servicios', words: 'alquiler affitto canone luz gas agua internet expensas casa telefono iren enel eni hera a2a plenitude immobiliare condominio' },
   hogar: { name: 'Hogar', words: 'mueble muebles ferreteria ikea colchon brico leroy bricocenter' },
-  transporte: { name: 'Transporte y viajes', words: 'nafta tren bus colectivo taxi uber subte auto peaje estacionamiento pasaje pasajes trenitalia italo flixbus ryanair easyjet autostrada autostrade telepass easypark dott ridemovi carburanti distributore q8 tamoil booking airbnb hotel parking' },
+  transporte: { name: 'Transporte', words: 'nafta tren bus colectivo taxi uber subte auto peaje estacionamiento trenitalia italo flixbus autostrada autostrade telepass easypark dott ridemovi carburanti distributore q8 tamoil parking' },
+  viajes: { name: 'Viajes', words: 'viaje viajes viaggio viaggi vuelo vuelos volo voli pasaje pasajes ryanair easyjet wizz wizzair vueling volotea booking airbnb hotel hostel albergo aeropuerto aeroporto airport' },
   salidas: { name: 'Restaurantes y delivery', words: 'cafe bar restaurante ristorante trattoria pizzeria piadineria cena almuerzo pizza birra cerveza helado gelateria glovo deliveroo sushi kebab autogrill mcdonald burger' },
   ocio: { name: 'Deporte y ocio', words: 'cine cinema teatro piscina palestra gimnasio decathlon entradas ticketone museo' },
   salud: { name: 'Salud', words: 'farmacia medico dentista dentistico remedio remedios psicologa psico terapia parafarmacia ospedale ausl' },
   compras: { name: 'Compras', words: 'ropa zapatillas zapatos regalo libro amazon amzn zara shein vinted bershka nike adidas primark' },
   subs: { name: 'Suscripciones y teléfono', words: 'netflix spotify google icloud apple prime ionos vodafone lycamobile iliad tim windtre fastweb lightroom adobe openai disney' },
+  lujos: { name: 'Lujos', words: 'lujo lujos' },
   otros: { name: 'Otros', words: '' }
 };
 export function guessCat(text) {
   const words = norm(text).split(/[^a-z0-9]+/);
+  if (/\blujos?\b/.test(norm(text))) return 'lujos';
   if (/amazon prime|prime video/.test(norm(text))) return 'subs';
   for (const [id, c] of Object.entries(CATS)) if (c.words.split(' ').some(w => w && words.includes(w))) return id;
   return 'otros';
@@ -91,6 +94,7 @@ export function isNamed(text, names) {
   const words = norm(text).split(/[^a-z0-9]+/);
   return names.some(n => { const ws = norm(n).split(/[^a-z0-9]+/).filter(Boolean); return !!ws.length && ws.join('').length > 3 && ws.every(w => words.some(x => x === w || (ws.length === 1 && x.startsWith(w)))); });
 }
+export const splitNames = s => String(s || '').split(/[,;\n\/&+]+|\s+(?:y|e|and)\s+/i).map(x => x.trim()).filter(Boolean);
 /* la otra punta de un traspaso: mismo importe, sentido contrario, otra cuenta, hasta 3 días; solo si hay una única candidata */
 export function otherEnd(m, list) {
   const place = x => `${norm(payName(x.acct))}|${x.who || ''}`;

@@ -62,7 +62,8 @@ export function fromTable(sheets, file) {
       if (v != null && map.fee != null) v -= Math.abs(readAmount(row[map.fee]) || 0);
       if (!v) continue;
       if (spent) v = -v;
-      const cat = map.cat != null ? catByName(row[map.cat]) : '';
+      let cat = map.cat != null ? catByName(row[map.cat]) : '';
+      if (cat === 'transporte' && /viaje/.test(norm(row[map.cat])) && guessCat(row[map.note]) === 'viajes') cat = 'viajes'; // sección que junta las dos cosas
       const mv = move(date, v, row[map.note], { acct: map.acct != null ? String(row[map.acct] || '') : '', cat });
       if (spent && mv.kind === 'in') mv.cat = cat || 'otros'; // un reembolso baja el gasto de su categoría
       const typed = mv.kind === 'in' && map.type != null && /ingreso|entrate/i.test(name) && inByName(row[map.type], mv.note); if (typed) mv.cat = typed;

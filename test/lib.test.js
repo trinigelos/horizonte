@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, otherEnd } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, splitNames, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -96,6 +96,8 @@ test('traspasos entre cuentas y entre ustedes', () => {
   for (const s of ['PayPal *Shein', 'Pagamento PayPal Netflix', 'Addebito SEPA PayPal Europe', 'Revolut Premium plan fee', 'Comisión PayPal', 'Esselunga', 'Bonifico da Laura Bianchi']) assert.ok(!looksOwn(s), s);
   const names = ['Ana Pérez', 'Juan Gómez'];
   assert.ok(isNamed('BONIFICO DA GOMEZ JUAN MARIA', names)); assert.ok(isNamed('To Ana Perez', names)); assert.ok(!isNamed('Juan Rossi', names)); assert.ok(!isNamed('Analia Perez', names)); assert.ok(isNamed('Anabela Ruiz', ['Anab'])); assert.ok(!isNamed('algo', []));
+  assert.deepEqual(splitNames('Ana Pérez y Juan Gómez'), names); assert.deepEqual(splitNames('Ana Pérez, Juan Gómez'), names);
+  for (const ns of [names, ['Ana'.padEnd(4, 'x'), 'Juan']]) assert.ok(isNamed('GOMEZ JUAN E PEREZ ANA', ns)); // cuenta a nombre de los dos
   const a = { id: 1, kind: 'out', amount: 100, acct: 'Fineco', date: T, own: true }, z = { id: 2, kind: 'in', amount: 100, acct: 'N26', date: '2026-12-28' };
   assert.equal(otherEnd(a, [a, z]), z); assert.equal(otherEnd(a, [a, z, { ...z, id: 3 }]), null); assert.equal(otherEnd(a, [a, { ...z, acct: 'Fineco' }]), null); assert.equal(otherEnd(a, [a, z, { ...z, id: 4, own: true }]), null); assert.equal(otherEnd(a, [a, { ...z, date: '2027-01-05' }]), null);
 });

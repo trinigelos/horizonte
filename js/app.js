@@ -112,7 +112,7 @@ const datesSoon = n => all('dates').map(x => ({ ...x, on: L.occurrence(x, today(
 
 /* ---------- navegación ---------- */
 const VIEWS = { hoy: 'Hoy', agenda: 'Agenda', casa: 'Casa', plata: 'Plata', habitos: 'Hábitos', notas: 'Notas', comidas: 'Comidas', fechas: 'Fechas', ajustes: 'Ajustes' };
-const UI = { view: 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', allMoves: false };
+const UI = { view: 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', fold: { in: true, out: true, own: false }, full: {} };
 const EXTRA = ['habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
 const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin sincronizar', local: 'Solo en este dispositivo' }[S.state]);
 function renderNav() {
@@ -353,61 +353,43 @@ const cents = n => Math.round(n * 100) / 100;
 const NOPAY = 'Sin indicar';
 const payOf = m => L.payName(m.acct) || NOPAY;
 /* nombres de los dos tal como figuran en los bancos; si no los cargaron, sirven los de la app */
-const bankNames = () => { const xs = L.splitItems(mark('k|@')); return xs.length ? xs : people().map(p => p.name); };
-/* m.own queda fijo al cargar o corregir; lo cargado antes de que existiera se reconoce por el texto */
-const isOwn = m => m.own ?? (m.id.startsWith('ext-') && (L.looksOwn(m.note) || L.isNamed(m.note, bankNames())));
+const bankNames = () => { const xs = L.splitNames(mark('k|@')); return xs.length ? xs : people().map(p => p.name.trim().split(/\s+/)[0]); };
+/* lo que se corrige a mano (ownBy) manda; en lo demás, lo cargado de un archivo se reconoce también por el texto, aunque sea de antes */
+const isOwn = m => !!m.own || (!m.ownBy && m.id.startsWith('ext-') && (L.looksOwn(m.note) || L.isNamed(m.note, bankNames())));
 const sideOf = m => isOwn(m) ? 'own' : m.kind === 'out' || isRefund(m) ? 'out' : 'in';
 const catOf = m => sideOf(m) === 'own' ? 'own' : sideOf(m) === 'out' ? (L.CATS[m.cat] ? m.cat : 'otros') : L.INCOME[m.cat] ? m.cat : L.guessIn(m.note);
-const catName = (side, id) => side === 'own' ? 'Traspaso, no cuenta' : (side === 'in' ? L.INCOME : L.CATS)[id].name;
+const catName = (side, id) => side === 'own' ? 'Traspaso' : (side === 'in' ? L.INCOME : L.CATS)[id].name;
 const total = ms => cents(ms.reduce((s, m) => s + (isRefund(m) ? -m.amount : m.amount), 0));
-const signed = n => `${n < 0 ? '−' : ''}${money(Math.abs(n))}`;
-/* agrupa y ordena de mayor a menor */
-function groups(ms, key) { const g = new Map(); for (const m of ms) { const k = key(m); g.has(k) ? g.get(k).push(m) : g.set(k, [m]); } return [...g].map(([id, ms]) => ({ id, ms, sum: total(ms) })).sort((a, b) => b.sum - a.sum); }
-const payOrder = (a, b) => { const o = x => x.id === NOPAY ? 99 : (L.PAY.indexOf(x.id) + 1) || 50; return o(a) - o(b); };
 /* categoría aprendida para ese comercio o persona */
 const learnKey = (kind, note) => (kind === 'in' ? 'k|+' : 'k|') + L.merchantKey(note);
-const learned = (kind, note) => { const v = L.merchantKey(note) && mark(learnKey(kind, note)); return v && (L.CATS[v] || (kind === 'in' && L.INCOME[v])) ? v : ''; };
+const learned = (kind, note) => { let v = L.merchantKey(note) && mark(learnKey(kind, note)); if (v === 'transporte' && L.guessCat(note) === 'viajes') v = 'viajes'; /* de cuando eran una sola */ return v && (L.CATS[v] || (kind === 'in' && L.INCOME[v])) ? v : ''; };
 const catOptions = (list, sel, pre = '') => Object.entries(list).map(([k, c]) => `<option value="${pre}${k}" ${k === sel ? 'selected' : ''}>${c.name}</option>`).join('');
-const payOptions = sel => { const names = [...new Set([...L.PAY, ...all('moves').map(m => L.payName(m.acct)), L.payName(sel)])].filter(Boolean); return `<option value="">${NOPAY}</option>${names.map(n => `<option ${n === L.payName(sel) ? 'selected' : ''}>${esc(n)}</option>`).join('')}`; };
+const payNames = sel => [...new Set([...L.PAY, ...all('moves').map(m => L.payName(m.acct)), L.payName(sel)])].filter(Boolean);
+const payPick = m => `<fieldset><legend>Modo</legend><div class="seg pick-pay">${[...payNames(m.acct), ...(m.id ? [''] : [])].map(n => `<label><input type="radio" name="acct" value="${esc(n)}" ${(m.id || m.acct) && n === L.payName(m.acct) ? 'checked' : ''}><span>${esc(n || NOPAY)}</span></label>`).join('')}</div></fieldset>`;
+const payOptions = sel => { const names = payNames(sel); return `<option value="">${NOPAY}</option>${names.map(n => `<option ${n === L.payName(sel) ? 'selected' : ''}>${esc(n)}</option>`).join('')}`; };
 function periodMoves() {
   const who = together() ? UI.payer : '';
   return all('moves').filter(m => m.date.startsWith(UI.month) && (!who || (who === 'priv' ? m.priv : m.who === who && !m.priv))).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
 }
 const periodName = () => { const [y, mo] = UI.month.split('-'); return mo ? `${cap(L.MONTHS[mo - 1])} ${y}` : `Todo ${y}`; };
-const moveRow = m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : catName('out', catOf(m))))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[relDate(m.date), (isRefund(m) && !isOwn(m) ? 'Devolución, ' : '') + catName(sideOf(m), catOf(m)), m.acct && esc(payOf(m)), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${isOwn(m) ? 'own' : m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`;
-function catBars(side, ms, all) {
-  const caps = side === 'out' && UI.month.length === 7 && !(together() && UI.payer);
-  const cats = groups(ms, catOf).map(g => ({ ...g, cap: (caps && mark(`b|${g.id}`)) || 0 }));
-  if (caps) for (const id in L.CATS) if (mark(`b|${id}`) && !cats.some(c => c.id === id)) cats.push({ id, ms: [], sum: 0, cap: mark(`b|${id}`) });
-  const max = Math.max(1, ...cats.map(c => Math.max(c.sum, c.cap)));
-  return `<div class="cats">${cats.map(c => { const over = c.cap && c.sum > c.cap, pct = all > 0 && c.sum > 0 ? Math.round(c.sum / all * 100) : 0, pays = groups(c.ms, payOf).sort(payOrder);
-    return `<button class="cat" ${act('split', { k: side, v: c.id })}><span>${catName(side, c.id)} <small>${pct} %</small>${icon('right')}</span><b>${signed(c.sum)}${c.cap ? `<small> de ${money(c.cap)}</small>` : ''}</b>
-      <span class="bar ${over ? 'over' : ''}"><i style="width:${Math.max(0, c.sum) / max * 100}%"></i>${c.cap ? `<u style="left:${c.cap / max * 100}%"></u>` : ''}</span>
-      ${pays.length ? `<small>${pays.map(p => `${esc(p.id)} ${signed(p.sum)}`).join(', ')}</small>` : ''}${over ? `<small class="late">Se pasaron por ${money(cents(c.sum - c.cap))}</small>` : ''}</button>`; }).join('')}</div>`;
+const moveRow = m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(m.note || (m.kind === 'in' ? 'Ingreso' : catName('out', catOf(m))))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[(isRefund(m) && !isOwn(m) ? 'Devolución, ' : '') + catName(sideOf(m), catOf(m)), m.acct && esc(payOf(m)), relDate(m.date), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${isOwn(m) ? 'own' : m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`;
+/* una carpeta que se abre y se cierra, con cada movimiento una sola vez */
+function folder(id, name, ms, sum, none) {
+  const all = UI.full[id], shown = all ? ms : ms.slice(0, 40);
+  return `<details class="folder" data-fold="${id}" ${UI.fold[id] ? 'open' : ''}><summary><h2>${name}${icon('right')}<small>${plural(ms.length, 'movimiento', 'movimientos')}</small></h2>${sum}</summary>
+    ${ms.length ? `<ul class="plain">${shown.map(moveRow).join('')}</ul>${ms.length > shown.length ? `<button class="link" ${act('all-moves', { id })}>Ver los ${ms.length}</button>` : ''}` : `<p class="mute">${none}</p>`}</details>`;
 }
 function vMoney() {
-  const ms = periodMoves(), ins = ms.filter(m => sideOf(m) === 'in'), outs = ms.filter(m => sideOf(m) === 'out'), inn = total(ins), out = total(outs), yearly = UI.month.length === 4;
-  const shown = UI.allMoves ? ms : ms.slice(0, 40), owns = ms.filter(isOwn), pays = groups(ms.filter(m => !isOwn(m)), payOf).sort(payOrder), anyCap = Object.keys(L.CATS).some(k => mark(`b|${k}`)) && !yearly;
+  const ms = periodMoves(), ins = ms.filter(m => sideOf(m) === 'in'), outs = ms.filter(m => sideOf(m) === 'out'), owns = ms.filter(isOwn), inn = total(ins), out = total(outs), yearly = UI.month.length === 4;
+  const caps = yearly || (together() && UI.payer) ? [] : Object.keys(L.CATS).filter(k => mark(`b|${k}`)).map(k => ({ name: L.CATS[k].name, cap: mark(`b|${k}`), sum: total(outs.filter(m => catOf(m) === k)) }));
   return `${head('Plata', stepper('month', periodName(), UI.month !== today().slice(0, 7) ? 'Este mes' : '') + `<button class="link" ${act('span')}>${yearly ? 'Ver por mes' : 'Ver el año'}</button>`)}
   <div class="sums"><div class="big"><span>${inn - out < 0 ? 'Se pasaron por' : 'Queda'}</span><b>${money(Math.abs(cents(inn - out)))}</b></div><div><span>Entró</span><b>${money(inn)}</b></div><div><span>Salió</span><b>${money(out)}</b></div></div>
-  <div class="btns tools"><button class="btn primary" ${act('move-edit')}>Anotar movimiento</button><label class="btn">${icon('clip')}Cargar extracto<input type="file" id="statement" class="sr" accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv"></label>
+  <div class="btns tools"><button class="btn primary" ${act('move-edit')}>Anotar movimiento</button><label class="btn">${icon('clip')}Cargar extracto<input type="file" id="statement" class="sr" accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv"></label><button class="btn" ${act('budget')}>Presupuesto</button>
     ${together() ? `<select id="payer" aria-label="De quién">${[['', 'De todos'], ...people().map(p => [p.id, 'De ' + p.name]), ['priv', 'Solo lo privado mío']].map(([v, n]) => `<option value="${esc(v)}" ${v === UI.payer ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}</div>
-  <div class="cols even"><section class="panel"><h2>De dónde entró</h2>${ins.length ? catBars('in', ins, inn) : '<p class="mute">No hay ingresos anotados en este período.</p>'}</section>
-  <section class="panel"><div class="sh"><h2>En qué se fue</h2><button class="link" ${act('budget')}>Presupuesto</button></div>${outs.length || anyCap ? catBars('out', outs, out) : '<p class="mute">No hay gastos anotados en este período.</p>'}</section></div>
-  ${ms.length ? `<div class="cols even"><section class="panel"><h2>Por modo</h2><div class="pays"><div class="pay pay-h" aria-hidden="true"><span></span><span>Entró</span><span>Salió</span></div>${pays.map(p => { const i = total(p.ms.filter(m => sideOf(m) === 'in')), o = total(p.ms.filter(m => sideOf(m) === 'out')); return `<button class="pay" ${act('split', { k: 'pay', v: p.id })}><b>${esc(p.id)}${icon('right')}</b><span class="in"><span class="sr">Entró </span>${i ? '+' + money(i) : '0'}</span><span><span class="sr">Salió </span>${o ? (o > 0 ? '−' : '+') + money(Math.abs(o)) : '0'}</span></button>`; }).join('')}</div>${owns.length ? `<button class="row own-row" ${act('split', { k: 'own', v: 'own' })}><span>Traspasos entre ustedes${icon('right')}<small>${plural(owns.length, 'movimiento', 'movimientos')} entre cuentas de la casa. No cuentan como ingreso ni gasto.</small></span></button>` : ''}</section>
-  <section class="panel"><h2>Movimientos</h2><ul class="plain">${shown.map(moveRow).join('')}</ul>${ms.length > shown.length ? `<button class="link" ${act('all-moves')}>Ver los ${ms.length}</button>` : ''}</section></div>` : ''}`;
-}
-/* desglose de una categoría o de un modo, del período que se está mirando */
-function split(k, v) {
-  const ms = periodMoves().filter(m => k === 'pay' ? payOf(m) === v : sideOf(m) === k && catOf(m) === v), sum = total(ms);
-  const bars = (title, gs) => { const max = Math.max(1, ...gs.map(g => g.sum)); return gs.length ? `<section><h3>${title}</h3><div class="cats">${gs.map(g => `<div class="cat"><span>${esc(g.name ?? g.id)}${g.ms.length > 1 ? ` <small>${g.ms.length} veces</small>` : ''}</span><b>${signed(g.sum)}</b><span class="bar"><i style="width:${Math.max(0, g.sum) / max * 100}%"></i></span></div>`).join('')}</div></section>` : ''; };
-  const byName = ms => { const gs = groups(ms, m => L.merchantKey(m.note)).map(g => ({ ...g, name: g.ms[0].note.replace(/\s*\(.*?\)\s*$/, '') || 'Sin detalle' })), rest = gs.slice(8); return rest.length > 1 ? [...gs.slice(0, 8), { name: `Otros ${rest.length}`, ms: [], sum: cents(rest.reduce((s, g) => s + g.sum, 0)) }] : gs; };
-  const side = s => ms.filter(m => sideOf(m) === s), cats = s => groups(side(s), catOf).map(g => ({ ...g, name: catName(s, g.id) }));
-  if (k === 'own') return openSheet('Traspasos', `<p class="mute">${periodName()}. Es plata que pasó entre cuentas de ustedes, así que no suma ni resta. Si alguno está mal, tocalo y elegí Gasto o Ingreso.</p><ul class="plain">${ms.map(moveRow).join('')}</ul>`);
-  openSheet(k === 'pay' ? esc(v) : catName(k, v), `<p class="mute">${periodName()}, ${plural(ms.length, 'movimiento', 'movimientos')}</p>
-    ${k === 'pay' ? `<div class="sums"><div><span>Entró</span><b>${money(total(side('in')))}</b></div><div><span>Salió</span><b>${signed(total(side('out')))}</b></div></div>` : `<div class="sums"><div class="big"><b>${signed(sum)}</b></div></div>`}
-    <div class="split">${k === 'pay' ? bars('De dónde entró', cats('in')) + bars('En qué se fue', cats('out')) : bars('Por modo', groups(ms, payOf).sort(payOrder)) + bars(k === 'in' ? 'De quién' : 'Dónde', byName(ms))}
-    ${ms.length ? `<section><h3>Movimientos</h3><ul class="plain">${ms.map(moveRow).join('')}</ul></section>` : '<p class="mute">No hay movimientos en este período.</p>'}</div>`);
+  ${caps.length ? `<section><h2>Presupuesto del mes</h2><ul class="plain caps">${caps.map(c => `<li class="row"><span>${c.name}${c.sum > c.cap ? `<small class="late">Se pasaron por ${money(cents(c.sum - c.cap))}</small>` : ''}</span><b class="${c.sum > c.cap ? 'late' : ''}">${money(Math.max(0, c.sum))} de ${money(c.cap)}</b></li>`).join('')}</ul></section>` : ''}
+  ${ms.length ? '<p class="mute fold-tip">Tocá cualquier movimiento para editarlo o borrarlo.</p>' : ''}
+  <div class="cols even">${folder('in', 'Ingresos', ins, `<b class="in">${money(inn)}</b>`, 'No hay ingresos anotados en este período.')}${folder('out', 'Egresos', outs, `<b>${money(out)}</b>`, 'No hay egresos anotados en este período.')}</div>
+  ${owns.length ? folder('own', 'Traspasos entre ustedes', owns, '<span class="mute">No cuentan</span>', '') : ''}`;
 }
 /* número fijo para cada movimiento, así cargar dos veces el mismo extracto no lo duplica */
 function hash(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
@@ -417,15 +399,24 @@ async function loadStatement(file) {
   $('#toast').hidden = true;
   if (!r.moves.length) return toast('No encontré movimientos con fecha e importe. Probá bajarlo del banco en CSV o Excel.');
   const seen = {}, mine = S.data.moves.filter(m => !m.deleted);
-  const ms = r.moves.sort((a, b) => a.date.localeCompare(b.date)).map(m => {
+  const used = new Set(), stamped = r.moves.sort((a, b) => a.date.localeCompare(b.date)).map(m => {
     const base = [m.acct || r.acct, m.date, m.amount, m.kind, L.merchantKey(m.note)].join('|'); seen[base] = (seen[base] || 0) + 1;
-    const id = 'ext-' + hash(base + '|' + seen[base]), known = learned(m.kind, m.note);
+    return { ...m, id: 'ext-' + hash(base + '|' + seen[base]) };
+  }), ids = new Set(stamped.map(m => m.id));
+  // el mismo movimiento puede estar anotado a mano o venir de otro archivo con otro texto; cada uno se empareja una sola vez
+  const twin = m => {
+    const acct = L.payName(m.acct || r.acct), t = mine.find(x => !used.has(x.id) && !ids.has(x.id) && x.amount === m.amount && x.kind === m.kind && Math.abs(L.daysBetween(x.date, m.date)) <= 2
+      && (x.id.startsWith('ext-') ? L.payName(x.acct) === acct && L.merchantKey(x.note) !== L.merchantKey(m.note) : !x.acct || !acct || L.payName(x.acct) === acct));
+    if (t) used.add(t.id); return t;
+  };
+  const ms = stamped.map(m => {
+    const id = m.id, known = learned(m.kind, m.note);
     if (known && !m.sure && !isRefund(m)) m.cat = known;
     m.own = m.own || L.isNamed(m.detail, bankNames()) || mark(learnKey(m.kind, m.note)) === 'own';
     // lo cargado antes sin categoría de ingreso se puede completar volviendo a cargar el archivo
     const old = mine.find(x => x.id === id), fill = !!old && m.sure && m.kind === 'in' && old.kind === 'in' && !old.cat;
     if (fill) return { ...m, id, fill, info: 'Ya está cargado, se le agrega la categoría' };
-    const dup = old ? 'Ya está cargado' : mine.some(x => !x.id.startsWith('ext-') && x.amount === m.amount && x.kind === m.kind && Math.abs(L.daysBetween(x.date, m.date)) <= 2) ? 'Parece que ya lo anotaste' : '';
+    const dup = old ? 'Ya está cargado' : S.data.moves.some(x => x.id === id) ? 'Ya lo habías cargado y lo borraste o cambiaste' : (t => t ? `Parece repetido de «${t.note || 'sin detalle'}», ${relDate(t.date)}` : '')(twin(m));
     return { ...m, id, dup, acct: m.acct || r.acct };
   });
   // si una punta es traspaso, la otra también, aunque su texto no lo diga; vale para lo ya cargado
@@ -446,7 +437,7 @@ async function loadStatement(file) {
       if (own) { if (!m.own && L.merchantKey(m.note)) setMark(learnKey(kind, m.note), 'own'); }
       else if (L.merchantKey(m.note) && (m.sure ? how !== 'r' : c !== m.cat)) setMark(learnKey(kind, m.note), c); // aprendo la categoría de ese comercio o persona
       if (m.fill) { put('moves', { id: m.id, kind, own, ...(own ? {} : { cat: c }) }); continue; }
-      put('moves', { id: m.id, kind, amount: m.amount, note: m.note, date: m.date, own, cat: own ? '' : c, acct: L.payName(m.acct && m.acct !== r.acct ? m.acct : acct), who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
+      put('moves', { id: m.id, kind, amount: m.amount, note: m.note, date: m.date, own, ownBy: own !== !!m.own, cat: own ? '' : c, acct: L.payName(m.acct && m.acct !== r.acct ? m.acct : acct), who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
     }
     pairs.forEach(id => put('moves', { id, own: true }));
     UI.month = ms[pick[pick.length - 1]].date.slice(0, 7); commit(); toast(`${plural(pick.length, 'movimiento cargado', 'movimientos cargados')}.`);
@@ -618,17 +609,18 @@ const editMove = (m = { kind: 'out' }) => openSheet(m.id ? 'Editar movimiento' :
   <div class="seg"><label><input type="radio" name="kind" value="out" ${m.kind === 'out' && !(m.id && isOwn(m)) ? 'checked' : ''}><span>Gasto</span></label><label><input type="radio" name="kind" value="in" ${m.kind === 'in' && !(m.id && isOwn(m)) ? 'checked' : ''}><span>Ingreso</span></label><label><input type="radio" name="kind" value="own" ${m.id && isOwn(m) ? 'checked' : ''}><span>Traspaso</span></label></div>
   <p class="mute only-own">Plata que pasó entre cuentas de ustedes. No cuenta como ingreso ni como gasto.</p>
   <div class="two">${field(`Cuánto (${esc(currency())})`, `<input name="amount" inputmode="decimal" autocomplete="off" value="${m.amount ? String(m.amount).replace('.', ',') : ''}">`)}${field('Día', `<input type="date" name="date" value="${esc(m.date || today())}">`)}</div>
+  ${payPick(m)}
   ${field('Detalle', `<input name="note" value="${esc(m.note)}" maxlength="120">`)}
   <div class="only-out">${field('En qué', `<select name="cat"><option value="">Según el detalle</option>${catOptions(L.CATS, m.kind === 'out' && m.cat)}</select>`)}</div>
   <div class="only-in">${field('De dónde viene', `<select name="icat"><option value="">Según el detalle</option><optgroup label="Ingreso">${catOptions(L.INCOME, m.kind === 'in' && m.cat)}</optgroup><optgroup label="Devolución de un gasto">${catOptions(L.CATS, m.kind === 'in' && m.cat)}</optgroup></select>`)}</div>
-  <div class="two">${field('Modo', `<select name="acct">${payOptions(m.acct)}</select>`)}${whoSelect(m, S.data.me, 'De quién')}</div>`, f => {
+  ${whoSelect(m, S.data.me, 'De quién')}`, f => {
   const amount = L.parseAmount(f.get('amount')), note = f.get('note').trim(), own = f.get('kind') === 'own', kind = own ? m.kind : f.get('kind'); if (!(amount > 0)) throw new Error('Poné un importe mayor a cero.');
   const chosen = own ? '' : f.get(kind === 'out' ? 'cat' : 'icat'), cat = own ? '' : chosen || learned(kind, note) || (kind === 'out' ? L.guessCat(note) : L.guessIn(note)), turned = !!m.id && own !== isOwn(m), picked = turned || (!!chosen && chosen !== m.cat);
-  putWho('moves', m, { kind, amount, note, date: f.get('date') || today(), cat, own, acct: f.get('acct') }, f.get('who'));
+  putWho('moves', m, { kind, amount, note, date: f.get('date') || today(), cat, own, ownBy: turned || !!m.ownBy, acct: f.get('acct') || '' }, f.get('who'));
   const key = L.merchantKey(note), same = picked && key ? all('moves').filter(x => x.id !== m.id && x.kind === kind && (isOwn(x) !== own || (!own && x.cat !== cat)) && !isRefund(x) && L.merchantKey(x.note) === key) : [];
   if (picked && key) setMark(learnKey(kind, note), own ? 'own' : cat);
   commit();
-  if (same.length) toast(`Hay ${same.length} más de «${note}».`, 'Cambiarlos también', () => { same.forEach(x => put('moves', { id: x.id, cat, own })); commit(); toast(own ? 'Listo, tampoco cuentan.' : 'Listo, quedaron en la misma categoría.'); });
+  if (same.length) toast(`Hay ${same.length} más de «${note}».`, 'Cambiarlos también', () => { same.forEach(x => put('moves', { id: x.id, cat, own, ownBy: turned || !!x.ownBy })); commit(); toast(own ? 'Listo, tampoco cuentan.' : 'Listo, quedaron en la misma categoría.'); });
 }, delBtn('moves', m.id, 'El movimiento'));
 
 const editBudget = () => openSheet('Presupuesto por mes', `<p class="mute">Dejá vacías las que no quieras limitar.</p>${Object.entries(L.CATS).map(([k, c]) => field(c.name, `<input name="${k}" inputmode="decimal" value="${mark(`b|${k}`) ? String(mark(`b|${k}`)).replace('.', ',') : ''}">`)).join('')}`, f => {
@@ -732,8 +724,7 @@ const ACTIONS = {
   'alert-edit': d => editAlert(d.id && find('alerts', d.id) || undefined),
   'alert-ok': d => { const k = `x|${d.id}|${today()}`; setMark(k, true); commit(); toast('Alerta lista.', 'Deshacer', () => { setMark(k, false); commit(); }); },
   span: () => { UI.month = UI.month.length === 4 ? (today().startsWith(UI.month) ? today().slice(0, 7) : UI.month + '-12') : UI.month.slice(0, 4); render(true); },
-  split: d => split(d.k, d.v),
-  'all-moves': () => { UI.allMoves = true; render(true); },
+  'all-moves': d => { UI.full[d.id] = true; render(true); },
   'note-edit': d => editNote(d.id && find('notes', d.id) || undefined),
   'date-edit': d => editDate(d.id && find('dates', d.id) || undefined),
   shop: d => { put('shop', { id: d.id, done: !find('shop', d.id).done }); commit(); },
@@ -804,6 +795,8 @@ function toast(msg, label, fn) {
   if (label) $('button', t).onclick = () => { t.hidden = true; fn(); };
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, label ? 6000 : 3500);
 }
+
+$('#view').addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) UI.fold[k] = e.target.open; }, true); // recuerda qué carpetas están abiertas
 
 /* ---------- dictado: un micrófono que acompaña al cuadro de texto en uso ---------- */
 const mic = document.createElement('button');
