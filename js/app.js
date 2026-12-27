@@ -79,6 +79,8 @@ const currency = () => mark('s|cur') || '€';
 const money = n => `${n < 0 ? '−' : ''}${currency()} ${Math.abs(n).toLocaleString('es-AR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 const byWhen = (a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.time || '99').localeCompare(b.time || '99') || (b.star ? 1 : 0) - (a.star ? 1 : 0) || a.created - b.created;
+/* lo que vino de un adjunto es un horario, no un pendiente: cuando pasa, no queda atrasado */
+const over = t => !!t.from && t.date < today();
 const tasksOn = d => all('tasks').filter(t => t.date === d).sort(byWhen);
 function toggleTask(id) {
   const t = find('tasks', id);
@@ -132,8 +134,8 @@ function go(v) { UI.view = v; closeSheet(); render(true); scrollTo(0, 0); }
 
 /* ---------- piezas ---------- */
 function taskRow(t, { date = true } = {}) {
-  const late = !t.done && t.date && t.date < today();
-  const meta = [t.time, date && t.date ? relDate(t.date) : '', t.priv ? 'solo vos' : together() ? esc(t.who ? (t.who === S.data.me ? '' : personName(t.who)) : 'los dos') : ''].filter(Boolean).join(', ');
+  const late = !t.done && !over(t) && t.date && t.date < today();
+  const meta = [t.time + (t.time && t.end ? ` a ${t.end}` : ''), date && t.date ? relDate(t.date) : '', t.priv ? 'solo vos' : together() ? esc(t.who ? (t.who === S.data.me ? '' : personName(t.who)) : 'los dos') : ''].filter(Boolean).join(', ');
   return `<li class="task ${t.done ? 'done' : ''} ${UI.pick === t.id && UI.view === 'hoy' ? 'picked' : ''}">
     <button class="tick" ${act('tick', { id: t.id })} aria-pressed="${!!t.done}" aria-label="${t.done ? 'Desmarcar' : 'Marcar como hecha'}: ${esc(t.title)}">${icon('check')}</button>
     <button class="task-b" ${act('task', { id: t.id })}><span class="t">${esc(t.title)}</span>
@@ -157,7 +159,7 @@ const arcPos = h => { const x = Math.min(1, Math.max(0, (h - T0) / (T1 - T0))); 
 function skyHeader() {
   const h = hourNow(), t = today(), name = mark('s|name');
   const hello = h < 6 ? 'Buenas noches' : h < 13 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
-  const open = all('tasks').filter(x => mine(x) && !x.done && x.date && x.date <= t);
+  const open = all('tasks').filter(x => mine(x) && !x.done && !over(x) && x.date && x.date <= t);
   const next = open.filter(x => x.date === t && x.time && x.time >= hm(h)).sort(byWhen)[0];
   const line = !open.length ? 'No te queda nada pendiente para hoy.'
     : `Te ${open.length === 1 ? 'queda 1 cosa' : `quedan ${open.length} cosas`} para hoy.` + (next ? ` Lo próximo: ${esc(next.title)}, a las ${next.time}.` : '');
@@ -200,7 +202,7 @@ const MOODS = ['Tormenta', 'Lluvia', 'Nublado', 'Algo de sol', 'Despejado'];
 function vToday() {
   const t = today();
   const other = tasksOn(t).filter(x => !mine(x));
-  const list = all('tasks').filter(x => mine(x) && x.date && ((!x.done && x.date <= t) || x.date === t || (x.done && x.doneOn === t))).sort((a, b) => !!a.done - !!b.done || byWhen(a, b));
+  const list = all('tasks').filter(x => mine(x) && x.date && ((!x.done && !over(x) && x.date <= t) || x.date === t || (x.done && x.doneOn === t))).sort((a, b) => !!a.done - !!b.done || byWhen(a, b));
   const loose = all('tasks').filter(x => mine(x) && !x.date && !x.done).sort(byWhen);
   const habits = all('habits').filter(h => h.days.includes(parseD(t).getDay()));
   const soon = datesSoon(14), shop = all('shop').filter(x => !x.done).length;
@@ -229,7 +231,7 @@ function vToday() {
 
 /* ---------- adjuntos de la semana ---------- */
 const FILE_TYPES = { 'image/jpeg': 'imagen', 'image/png': 'imagen', 'image/webp': 'imagen', 'application/pdf': 'PDF' };
-const filesOf = week => all('files').filter(f => f.week === week).sort((a, b) => a.created - b.created);
+const filesOf = week => all('files').filter(f => f.week === week || (f.from && f.from <= addDays(week, 6) && f.to >= week)).sort((a, b) => a.created - b.created);
 const fileRow = f => `<button class="file" ${act('file', { id: f.id })}>${icon('clip')}<span>${esc(f.name)}<small>${[FILE_TYPES[f.type], personName(f.by) && 'de ' + esc(personName(f.by))].filter(Boolean).join(', ')}</small></span></button>`;
 /* achica las fotos para que suban rápido; de paso se van la ubicación y los demás datos ocultos */
 async function shrink(file) {
@@ -248,7 +250,36 @@ async function pickFile(file) {
     const name = need(f.get('name'), 'Ponele un nombre.');
     const id = await St.uploadFile(await blob.arrayBuffer());
     put('files', { id, week, name, type: blob.type, by: S.data.me }); commit(); toast('Archivo guardado.');
+    if (blob.type === 'application/pdf') setTimeout(() => readTimes(id, true));
   });
+}
+/* lee los horarios del PDF y deja elegir cuáles van a la agenda */
+async function readTimes(id, quiet) {
+  const f = find('files', id); let ev;
+  if (!quiet) toast('Leyendo el PDF…');
+  try { const R = await import('./schedule.js'); ev = R.readSchedule(await R.pdfItems(await St.readFile(id)), today()); }
+  catch (e) { console.warn(e); if (!quiet) toast('No pude leer ese PDF. Podés abrirlo y pasar los horarios a mano.'); return; }
+  if (!ev.length) { if (!quiet) toast('No encontré una planilla con días y fechas. Podés pasar los horarios a mano.'); return; }
+  if (quiet && sheet.open) return;
+  $('#toast').hidden = true;
+  const t = today(), coming = ev.filter(e => e.date >= t).length;
+  openSheet('Pasar a la agenda', `<p>Encontré ${plural(ev.length, 'actividad', 'actividades')}, del ${dayNum(ev[0].date)} de ${monthName(ev[0].date)} al ${dayNum(ev[ev.length - 1].date)} de ${monthName(ev[ev.length - 1].date)}. ${coming ? 'Marqué las que todavía no pasaron.' : 'Todas ya pasaron, así que no marqué ninguna.'}</p>
+    ${together() ? field('De quién son', `<select name="who">${people().map(p => `<option value="${esc(p.id)}" ${p.id === f.by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="">Los dos</option></select>`) : ''}
+    <label class="check"><input type="checkbox" id="ev-all" ${coming === ev.length ? 'checked' : ''}> Marcar todas</label>
+    <div class="evs">${ev.map((e, i) => `<label class="check"><input type="checkbox" name="ev" value="${i}" ${e.date >= t ? 'checked' : ''}><span><b>${esc(e.title)}</b><small>${cap(dayName(e.date))} ${dayNum(e.date)} de ${monthName(e.date)}${e.time ? `, ${e.time}${e.end ? ' a ' + e.end : ''}` : ', sin horario en el PDF'}</small></span></label>`).join('')}</div>`, d => {
+    const chosen = d.getAll('ev').map(i => ev[i]); if (!chosen.length) throw new Error('Marcá al menos una actividad.');
+    const who = d.get('who') ?? S.data.me, seen = {}, ids = new Set();
+    for (const e of chosen) { // el mismo día siempre usa los mismos identificadores: una versión nueva del PDF reemplaza a la anterior
+      seen[e.date] = (seen[e.date] || 0) + 1; const tid = `pdf-${who || 'todos'}-${e.date}-${seen[e.date]}`; ids.add(tid);
+      const row = { id: tid, title: e.title, date: e.date, time: e.time, end: e.end, notes: e.notes, repeat: '', star: e.match, priv: false, who, day: dayNum(e.date), from: id, deleted: false };
+      const old = find('tasks', tid); put('tasks', old ? row : { ...row, done: false });
+    }
+    all('tasks').filter(x => x.id.startsWith(`pdf-${who || 'todos'}-`) && seen[x.date] && !ids.has(x.id)).forEach(x => put('tasks', { id: x.id, deleted: true }));
+    put('files', { id, from: ev[0].date, to: ev[ev.length - 1].date }); commit();
+    toast(`${plural(chosen.length, 'actividad pasada', 'actividades pasadas')} a la agenda.`);
+  });
+  $('#ev-all').onchange = e => sheet.querySelectorAll('[name=ev]').forEach(c => { c.checked = e.target.checked; });
+  $('[type=submit]', sheet).textContent = 'Pasar a la agenda';
 }
 let fileUrl = null;
 async function viewFile(id) {
@@ -261,7 +292,7 @@ async function viewFile(id) {
   const ext = { 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[type] || 'jpg', isPdf = type === 'application/pdf';
   const added = () => all('tasks').filter(t => t.from === id).sort(byWhen).map(t => `<li>${cap(dayName(t.date))} ${dayNum(t.date)}${t.time ? ', ' + t.time : ''}: ${esc(t.title)}</li>`).join('');
   openSheet(esc(f.name), `${isPdf ? '' : `<a href="${fileUrl}" target="_blank" rel="noopener"><img class="shot" src="${fileUrl}" alt="${esc(f.name)}"></a>`}
-    <div class="btns">${isPdf ? `<a class="btn primary" href="${fileUrl}" target="_blank" rel="noopener">Abrir PDF</a>` : ''}<a class="btn" href="${fileUrl}" download="${esc(f.name)}.${ext}">Descargar</a><button type="button" class="btn danger" ${act('file-del', { id })}>Borrar</button></div>
+    <div class="btns">${isPdf ? `<a class="btn primary" href="${fileUrl}" target="_blank" rel="noopener">Abrir PDF</a><button type="button" class="btn" ${act('file-read', { id })}>Leer horarios</button>` : ''}<a class="btn" href="${fileUrl}" download="${esc(f.name)}.${ext}">Descargar</a><button type="button" class="btn danger" ${act('file-del', { id })}>Borrar</button></div>
     ${field('Pasar un horario a la agenda', '<input name="text" autocomplete="off" placeholder="lunes 19hs entrenamiento">')}
     ${together() ? field('Para quién', `<select name="who">${people().map(p => `<option value="${esc(p.id)}" ${p.id === f.by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="">Los dos</option></select>`) : ''}<ul class="added">${added()}</ul>`, d => {
     const p = L.parseInWeek(d.get('text'), f.week); if (!p) throw new Error('Escribí el día de esa semana y qué es. Por ejemplo: sábado 15:30 partido.');
@@ -277,7 +308,7 @@ function vWeek() {
   const t = today(), days = [...Array(7)].map((_, i) => addDays(UI.week, i)), end = days[6];
   const special = all('dates').map(x => ({ ...x, on: x.yearly ? L.occurrence(x, UI.week) : x.date }));
   const loose = all('tasks').filter(x => !x.date && !x.done).sort(byWhen);
-  const late = UI.week <= t && t <= end ? all('tasks').filter(x => !x.done && x.date && x.date < UI.week).sort(byWhen) : [];
+  const late = UI.week <= t && t <= end ? all('tasks').filter(x => !x.done && !over(x) && x.date && x.date < UI.week).sort(byWhen) : [];
   const range = monthName(UI.week) === monthName(end) ? `${dayNum(UI.week)} al ${dayNum(end)} de ${monthName(end)}` : `${dayNum(UI.week)} de ${monthName(UI.week)} al ${dayNum(end)} de ${monthName(end)}`;
   return `${head('Agenda', stepper('week', range, UI.week !== L.mondayOf(t) ? 'Esta semana' : ''))}
     ${late.length ? `<section><h2>Quedó atrasado</h2><ul class="list">${late.map(x => taskRow(x)).join('')}</ul></section>` : ''}
@@ -421,7 +452,7 @@ const editTask = (t = {}) => openSheet(t.id ? 'Editar tarea' : 'Nueva tarea', `
   <label class="check"><input type="checkbox" name="home" ${t.home ? 'checked' : ''}> Es de la casa</label></div>
   ${field('Detalles', `<textarea name="notes" rows="3">${esc(t.notes)}</textarea>`)}`, f => {
   const time = f.get('time'), repeat = f.get('repeat'), date = f.get('date') || (time || repeat ? today() : '');
-  putWho('tasks', t, { title: need(f.get('title'), 'Escribí qué hay que hacer.'), date, time, repeat, star: !!f.get('star'), home: !!f.get('home'), notes: f.get('notes').trim(), day: date ? (date === t.date && t.day) || dayNum(date) : 0, ...(t.id ? {} : { done: false }) }, f.get('who'));
+  putWho('tasks', t, { title: need(f.get('title'), 'Escribí qué hay que hacer.'), date, time, end: time === t.time ? t.end || '' : '', repeat, star: !!f.get('star'), home: !!f.get('home'), notes: f.get('notes').trim(), day: date ? (date === t.date && t.day) || dayNum(date) : 0, ...(t.id ? {} : { done: false }) }, f.get('who'));
   commit();
 }, delBtn('tasks', t.id, 'La tarea'));
 
@@ -523,7 +554,7 @@ const ACTIONS = {
   task: d => editTask(find('tasks', d.id)),
   'task-new': d => editTask({ date: d.d }),
   pick: () => {
-    const pool = all('tasks').filter(t => mine(t) && (!t.date || t.date <= today()));
+    const pool = all('tasks').filter(t => mine(t) && !over(t) && (!t.date || t.date <= today()));
     let t = L.suggest(pool, today(), UI.skip);
     if (!t) { UI.skip = []; t = L.suggest(pool, today()); }
     if (!t) return;
@@ -535,7 +566,7 @@ const ACTIONS = {
   'habit-edit': d => editHabit(d.id && find('habits', d.id) || undefined),
   chore: d => { const c = find('chores', d.id); setMark(`c|${c.id}|${L.chorePeriod(c, today())}`, !choreDone(c, today())); commit(); },
   'chore-edit': d => editChore(d.id && find('chores', d.id) || undefined),
-  file: d => viewFile(d.id),
+  file: d => viewFile(d.id), 'file-read': d => readTimes(d.id),
   'file-del': async d => {
     if (!confirm('¿Borrar este archivo para los dos? No se puede deshacer. Los horarios que ya pasaste a la agenda quedan.')) return;
     try { await St.deleteFile(d.id); } catch (e) { return sheetErr(e.message); }

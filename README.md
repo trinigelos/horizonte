@@ -14,6 +14,8 @@ En la rama `datos` de este repo, siempre cifrados (AES-GCM):
 Si se olvida una contraseña, se puede elegir otra con el código de recuperación (Ajustes). Sin contraseña ni código, esa parte no se puede abrir. Desde Ajustes se puede descargar una copia.
 Quien tenga permiso de escritura en el repo puede cambiar el código de la app: solo hay que dárselo a alguien de confianza.
 
+`vendor/` tiene [pdf.js](https://mozilla.github.io/pdf.js/) de Mozilla (licencia Apache 2.0). Los PDF se leen en el dispositivo.
+
 ## Desarrollo
 
 ```

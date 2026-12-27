@@ -87,6 +87,8 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0}details ol{padding-
 .files{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}.file{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px 8px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:600;max-width:100%}.file:hover{border-color:var(--ink2)}.file span{min-width:0;overflow-wrap:anywhere}.file small{display:block;font-weight:400;color:var(--ink2)}
 .shot{display:block;width:100%;max-height:52vh;object-fit:contain;border-radius:12px;background:var(--soft)}.added{display:grid;gap:4px;color:var(--ink2)}.sheet a.btn{text-decoration:none}
 
+.evs{display:grid;gap:2px}.evs .check{padding:6px 0;border-top:1px solid var(--line)}.evs b{font-weight:600}.evs small{display:block;color:var(--ink2)}.evs input{flex:none}
+
 /* hábitos, metas y plata */
 .hab{background:var(--card);border-radius:18px;padding:14px 18px}.hab-h,.hab-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,44px);align-items:center;gap:4px}
 .hab-h{font-size:13px;color:var(--ink2);text-align:center;line-height:1.25}.hab-h .now{color:var(--ink);font-weight:700}.hab-r{padding:8px 0;border-top:1px solid var(--line)}.hab-h{padding-bottom:8px}
