@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join } from '../js/lib.js';
+
+const T = '2026-12-27'; // domingo
+const p = s => parseCapture(s, T);
+const task = (s, o) => { const r = p(s); for (const k in o) assert.equal(r[k], o[k], `${s} → ${k}`); };
+
+test('captura: tareas con fecha y hora', () => {
+  task('mañana 15hs dentista', { type: 'task', title: 'Dentista', date: '2026-12-28', time: '15:00' });
+  task('Dentista el martes a las 9:30', { title: 'Dentista', date: '2026-12-29', time: '09:30' });
+  task('mañana a la mañana llamar a Ana', { title: 'Llamar a Ana', date: '2026-12-28', time: '09:00' });
+  task('cena a las 9 de la noche', { title: 'Cena', date: T, time: '21:00' });
+  task('pasado mañana entregar informe!', { title: 'Entregar informe', date: '2026-12-29', star: true });
+  task('trámite 15/3', { title: 'Trámite', date: '2027-03-15' });
+  task('turno 5 de enero', { title: 'Turno', date: '2027-01-05' });
+  task('regar las plantas cada lunes', { title: 'Regar las plantas', date: '2026-12-28', repeat: 'weekly' });
+  task('vitaminas todos los días', { title: 'Vitaminas', date: T, repeat: 'daily' });
+  task('ordenar el placard', { title: 'Ordenar el placard', date: '', time: '' });
+  task('reunión 12:30', { title: 'Reunión', time: '12:30', date: T });
+  task('comprar pasajes el sábado', { type: 'task', title: 'Comprar pasajes', date: '2027-01-02' });
+  task('algo 31/2', { date: '' });
+});
+test('captura: plata, compras y notas', () => {
+  task('gasté 12,50 en el super', { type: 'expense', amount: 12.5, cat: 'super', note: 'Super' });
+  task('pagué €30 de luz', { type: 'expense', amount: 30, cat: 'casa', note: 'Luz' });
+  task('cobré 1.200 sueldo', { type: 'income', amount: 1200, note: 'Sueldo' });
+  assert.deepEqual(p('comprar leche, pan y huevos').items, ['Leche', 'Pan', 'Huevos']);
+  task('nota: el wifi es rojo', { type: 'note', text: 'el wifi es rojo' });
+  assert.equal(p('   '), null);
+});
+test('importes', () => {
+  assert.equal(parseAmount('1.250,50'), 1250.5); assert.equal(parseAmount('1,250.50'), 1250.5);
+  assert.equal(parseAmount('1250.5'), 1250.5); assert.equal(parseAmount('1.250'), 1250); assert.equal(parseAmount('7'), 7);
+});
+test('racha: hoy pendiente no corta, los días libres tampoco', () => {
+  const done = new Set(['2026-12-25', '2026-12-24', '2026-12-23']);
+  assert.equal(streak([1, 2, 3, 4, 5], d => done.has(d), T), 3);
+  assert.equal(streak([0, 1, 2, 3, 4, 5, 6], d => done.has(d), T), 0);
+  assert.equal(streak([0, 1, 2, 3, 4, 5, 6], d => d === T, T), 1);
+});
+test('combinar dos dispositivos', () => {
+  const now = Date.now();
+  const a = { tasks: [{ id: '1', title: 'nuevo', updated: now }, { id: '3', updated: now }], marks: { x: { v: 1, t: 5 } } };
+  const b = { tasks: [{ id: '1', title: 'viejo', updated: now - 9 }, { id: '2', deleted: true, updated: now }, { id: '4', deleted: true, updated: 1 }], marks: { x: { v: 2, t: 9 } } };
+  const m = merge(a, b, now);
+  assert.deepEqual(m.tasks.map(t => t.id).sort(), ['1', '2', '3']);
+  assert.equal(m.tasks.find(t => t.id === '1').title, 'nuevo');
+  assert.equal(m.marks.x.v, 2);
+});
+test('fechas', () => {
+  assert.equal(addMonths('2027-01-31', 1), '2027-02-28');
+  assert.equal(nextDate({ repeat: 'monthly', date: '2027-02-28', day: 31 }), '2027-03-31');
+  assert.equal(occurrence({ yearly: true, date: '1990-01-10' }, T), '2027-01-10');
+  assert.equal(occurrence({ yearly: true, date: '1992-02-29' }, T), '2027-02-28');
+  assert.equal(mondayOf(T), '2026-12-21');
+});
+test('lo privado nunca entra en la parte compartida', () => {
+  const d = { me: 'yo', casaKey: 'k', tasks: [{ id: 'b' }, { id: 'a', priv: true }], dates: [], shop: [{ id: 's' }], chores: [], habits: [{ id: 'h' }], goals: [], moves: [{ id: 'm' }], notes: [{ id: 'n' }],
+    marks: { 'jt|2026-12-27': { v: 'x', t: 1 }, 'b|super': { v: 1, t: 1 }, 's|name': { v: 'x', t: 1 }, 'h|h|1': { v: 1, t: 1 }, 'c|1|2': { v: 1, t: 1 }, 'm|1|a': { v: 1, t: 1 } } };
+  const casa = part(d, 'casa');
+  assert.deepEqual(casa.tasks.map(t => t.id), ['b']); assert.equal(casa.shop.length, 1);
+  for (const c of ['habits', 'goals', 'moves', 'notes']) assert.equal(casa[c].length, 0);
+  assert.deepEqual(Object.keys(casa.marks), ['c|1|2', 'm|1|a']); assert.equal(casa.casaKey, undefined);
+  const j = join(part(d, 'priv'), casa);
+  assert.equal(JSON.stringify(part(j, 'casa')), JSON.stringify(casa)); assert.equal(JSON.stringify(part(j, 'priv')), JSON.stringify(part(d, 'priv')));
+  assert.equal(p('mañana regalo sorpresa privado').priv, true); assert.equal(p('mañana regalo sorpresa privado').title, 'Regalo sorpresa');
+});
+test('limpiezas de la casa', () => {
+  const w = { freq: 'weekly', day: 4 }; // jueves
+  assert.equal(choreDue(w, '2026-12-23'), false); assert.equal(choreDue(w, '2026-12-24'), true); assert.equal(choreDue(w, T), true);
+  assert.equal(choreDue({ freq: 'weekly', day: 0 }, '2026-12-26'), false);
+  assert.equal(chorePeriod(w, T), '2026-12-21'); assert.equal(chorePeriod({ freq: 'daily' }, T), T);
+});
+test('por dónde empezar', () => {
+  const ts = [{ id: 'a', date: T }, { id: 'b', star: true, date: T }, { id: 'c', date: '2026-12-26' }];
+  assert.equal(suggest(ts, T).id, 'b'); assert.equal(suggest(ts, T, ['b']).id, 'c');
+});

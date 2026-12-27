@@ -1,0 +1,231 @@
+/* Lógica pura de Horizonte: fechas, captura en lenguaje natural, rachas y combinación de datos.
+   No toca el DOM ni la red, así se puede probar con `npm test`. */
+
+export const pad = n => String(n).padStart(2, '0');
+export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
+export const mondayOf = s => addDays(s, -((parseD(s).getDay() + 6) % 7));
+export const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5);
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+export const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+export const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+export const DOW = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/* suma meses sin desbordar: 31 de enero + 1 mes = 28/29 de febrero */
+export function addMonths(s, n, day) {
+  const d = parseD(s), want = day || d.getDate();
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0);
+  return ymd(new Date(last.getFullYear(), last.getMonth(), Math.min(want, last.getDate())));
+}
+export const REPEATS = { '': 'No se repite', daily: 'Todos los días', weekly: 'Todas las semanas', monthly: 'Todos los meses' };
+export function nextDate(task) {
+  if (task.repeat === 'daily') return addDays(task.date, 1);
+  if (task.repeat === 'weekly') return addDays(task.date, 7);
+  if (task.repeat === 'monthly') return addMonths(task.date, 1, task.day);
+  return null;
+}
+
+/* próxima vez que cae una fecha importante (las anuales se repiten; 29/2 pasa al 28) */
+export function occurrence(item, today) {
+  if (!item.yearly) return item.date;
+  const [, m, d] = item.date.split('-').map(Number);
+  const inYear = y => ymd(new Date(y, m - 1, Math.min(d, new Date(y, m, 0).getDate())));
+  const y = Number(today.slice(0, 4)), here = inYear(y);
+  return here >= today ? here : inYear(y + 1);
+}
+
+/* ---------- plata ---------- */
+export const CATS = {
+  super: { name: 'Súper y comida', words: 'super supermercado verduleria carniceria panaderia almacen mercado comida coop conad lidl esselunga' },
+  casa: { name: 'Casa y servicios', words: 'alquiler luz gas agua internet expensas casa mueble ferreteria telefono' },
+  transporte: { name: 'Transporte', words: 'nafta tren bus colectivo taxi uber subte auto peaje estacionamiento pasaje pasajes' },
+  salidas: { name: 'Salidas', words: 'cafe bar restaurante cena almuerzo cine pizza birra cerveza helado teatro' },
+  salud: { name: 'Salud', words: 'farmacia medico dentista remedio remedios gimnasio psicologa terapia' },
+  compras: { name: 'Ropa y compras', words: 'ropa zapatillas zapatos regalo libro amazon zara' },
+  otros: { name: 'Otros', words: '' }
+};
+export function guessCat(text) {
+  const words = norm(text).split(/[^a-z0-9ñ]+/);
+  for (const [id, c] of Object.entries(CATS)) if (c.words.split(' ').some(w => w && words.includes(w))) return id;
+  return 'otros';
+}
+/* "1.250,50", "1250.5" y "1,250.50" → número */
+export function parseAmount(s) {
+  s = String(s).replace(/[^\d.,]/g, '');
+  const dec = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  if (dec < 0) return Number(s) || 0;
+  const tail = s.length - dec - 1, seps = s.replace(/\d/g, '');
+  const thousands = tail === 3 && new Set(seps).size === 1;
+  if (thousands) return Number(s.replace(/[.,]/g, '')) || 0;
+  return Number(s.slice(0, dec).replace(/[.,]/g, '') + '.' + s.slice(dec + 1)) || 0;
+}
+
+/* ---------- captura rápida ---------- */
+const L = '(?<![\\p{L}\\d])', R = '(?![\\p{L}\\d])';
+const rx = body => new RegExp(L + '(?:' + body + ')' + R, 'iu');
+
+function takeDate(text, today) {
+  let date = null, repeat = '';
+  const take = (re, fn) => {
+    if (date) return;
+    const m = text.match(re); if (!m) return;
+    const r = fn(m); if (!r) return;
+    date = r; text = text.replace(m[0], ' ');
+  };
+  const dayIdx = w => DOW.findIndex(d => norm(d) === norm(w).replace(/^(sabado|domingo)s$/, '$1'));
+  const dow = 'lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?';
+  const upcoming = w => { const i = dayIdx(w), t = parseD(today).getDay(); return addDays(today, ((i - t + 7) % 7) || 7); };
+  const valid = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(y, m, 0).getDate();
+  const dayMonth = (d, m, y) => {
+    d = +d; m = +m;
+    let yy = y ? (+y < 100 ? 2000 + +y : +y) : +today.slice(0, 4);
+    if (!valid(yy, m, d)) return null;
+    let r = `${yy}-${pad(m)}-${pad(d)}`;
+    if (!y && r < today) { if (!valid(yy + 1, m, d)) return null; r = `${yy + 1}-${pad(m)}-${pad(d)}`; }
+    return r;
+  };
+
+  let m;
+  if ((m = text.match(rx('todos los d[ií]as|cada d[ií]a')))) { repeat = 'daily'; text = text.replace(m[0], ' '); }
+  else if ((m = text.match(rx('todos los meses|cada mes')))) { repeat = 'monthly'; text = text.replace(m[0], ' '); }
+  else if ((m = text.match(rx('todas las semanas|cada semana')))) { repeat = 'weekly'; text = text.replace(m[0], ' '); }
+  else if ((m = text.match(rx(`(?:todos los|cada) (${dow})`)))) {
+    repeat = 'weekly'; date = parseD(today).getDay() === dayIdx(m[1]) ? today : upcoming(m[1]); text = text.replace(m[0], ' ');
+  }
+  take(rx('pasado ma[ñn]ana'), () => addDays(today, 2));
+  take(rx('en (\\d{1,3}) d[ií]as?'), x => addDays(today, +x[1]));
+  take(rx('en (una|\\d{1,2}) semanas?'), x => addDays(today, 7 * (x[1].toLowerCase() === 'una' ? 1 : +x[1])));
+  take(rx(`(?:el )?(\\d{1,2}) de (${MONTHS.join('|')})(?: de (\\d{4}))?`), x => dayMonth(x[1], MONTHS.indexOf(x[2].toLowerCase()) + 1, x[3]));
+  take(rx('(?:el )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?'), x => dayMonth(x[1], x[2], x[3]));
+  take(rx(`(?:el |este |pr[oó]ximo |el pr[oó]ximo )?(${dow})`), x => upcoming(x[1]));
+  take(rx('hoy'), () => today);
+  take(rx('ma[ñn]ana'), () => addDays(today, 1));
+  if (repeat && !date) date = today;
+  return { text, date, repeat };
+}
+function takeTime(text) {
+  let time = '';
+  const set = (m, h, min, part) => {
+    h = +h; min = +(min || 0);
+    if (part && /^(pm|p\.m|tarde|noche)/i.test(part) && h < 12) h += 12;
+    if (part && /^(am|a\.m)/i.test(part) && h === 12) h = 0;
+    if (h > 23 || min > 59) return false;
+    time = `${pad(h)}:${pad(min)}`; text = text.replace(m[0], ' '); return true;
+  };
+  let m;
+  if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(?:hs? )?(?:de|a|por) la (ma[ñn]ana|tarde|noche)'))) && set(m, m[1], m[2], m[3])) return { text, time };
+  if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(am|pm)'))) && set(m, m[1], m[2], m[3])) return { text, time };
+  if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(?:hs|h|horas)'))) && set(m, m[1], m[2])) return { text, time };
+  if ((m = text.match(rx('a las? (\\d{1,2})(?:[:.](\\d{2}))?'))) && set(m, m[1], m[2])) return { text, time };
+  if ((m = text.match(rx('(\\d{1,2}):(\\d{2})'))) && set(m, m[1], m[2])) return { text, time };
+  if ((m = text.match(rx('(?:a|por|de) la (ma[ñn]ana|tarde|noche)')))) {
+    time = /^ma/i.test(m[1]) ? '09:00' : /^t/i.test(m[1]) ? '16:00' : '21:00'; text = text.replace(m[0], ' ');
+  }
+  return { text, time };
+}
+const tidy = s => cap(s.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,;:-]+$/g, '').replace(/\s(el|a|para el|para)$/i, '').trim());
+
+/* Convierte una frase en tarea, gasto, ingreso, compra o nota. Devuelve null si no hay nada. */
+export function parseCapture(raw, today) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  let m;
+  if ((m = text.match(/^(?:nota|idea)\s*[:\s]\s*(.+)$/isu))) return { type: 'note', text: m[1].trim() };
+
+  m = text.match(/^(gast[eé]|pagu[eé]|cobr[eé]|ingres[oó]|me pagaron)\s+(.*)$/isu);
+  if (m) {
+    const amt = m[2].match(/[€$]?\s?(\d[\d.,]*)\s?(?:€|\$|euros?|pesos?)?/iu);
+    const amount = amt ? parseAmount(amt[1].replace(/[.,]+$/, '')) : 0;
+    if (amount > 0) {
+      const type = /^(gast|pagu)/i.test(m[1]) ? 'expense' : 'income';
+      const note = tidy(m[2].replace(amt[0], ' ').replace(/^\s*(en|de|por|para)(\s+(el|la|los|las))?\s+/iu, ' '));
+      return { type, amount, note, cat: type === 'expense' ? guessCat(note) : '' };
+    }
+  }
+
+  // la hora va antes que "mañana", para que "a la mañana" no se lea como el día siguiente
+  const t = takeTime(text), d = takeDate(t.text, today);
+  m = text.match(/^(?:comprar|compras?\s*:)\s*(.+)$/isu);
+  if (m && !d.date && !t.time) {
+    const items = m[1].split(/,|\s+y\s+|\n/iu).map(tidy).filter(Boolean);
+    if (items.length) return { type: 'shopping', items };
+  }
+  const secret = rx('privad[oa]|solo para m[ií]');
+  const priv = secret.test(d.text); d.text = d.text.replace(secret, ' ');
+  const star = /!/.test(d.text) || rx('importante|urgente').test(d.text);
+  const title = tidy(d.text.replace(/!+/g, ' ').replace(rx('importante|urgente'), ' '));
+  if (!title) return null;
+  return { type: 'task', title, date: d.date || (t.time ? today : ''), time: t.time, repeat: d.repeat, star, priv };
+}
+
+/* ---------- hábitos ---------- */
+/* Racha: días programados seguidos cumplidos. Si hoy todavía no está hecho, no la corta. */
+export function streak(days, isDone, today) {
+  if (!days.length) return 0;
+  let n = 0, d = today;
+  if (!isDone(d)) d = addDays(d, -1);
+  for (let i = 0; i < 3660; i++, d = addDays(d, -1)) {
+    if (isDone(d)) n++;
+    else if (days.includes(parseD(d).getDay())) break;
+  }
+  return n;
+}
+
+/* ---------- casa ---------- */
+/* Una limpieza diaria se marca por día; una semanal, una vez por semana (de lunes a domingo). */
+export const chorePeriod = (c, d) => c.freq === 'weekly' ? mondayOf(d) : d;
+/* ¿Toca hoy? Las semanales aparecen desde su día hasta que se hacen o termina la semana. */
+export const choreDue = (c, d) => c.freq !== 'weekly' || d >= addDays(mondayOf(d), (c.day + 6) % 7);
+
+/* ---------- por dónde empezar ---------- */
+export function suggest(tasks, today, skip = []) {
+  const score = t => (t.star ? 40 : 0) + (t.date && t.date < today ? 30 + Math.min(10, daysBetween(t.date, today)) : 0) + (t.date === today ? 20 : 0) + (t.time ? 5 : 0) - (t.date > today ? daysBetween(today, t.date) : 0);
+  return tasks.filter(t => !t.done && !skip.includes(t.id)).sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+/* ---------- datos ---------- */
+export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores'];
+export function normalize(d) {
+  const out = d && typeof d === 'object' ? { ...d } : {};
+  out.v = out.v || 1;
+  COLLECTIONS.forEach(c => { out[c] = Array.isArray(out[c]) ? out[c] : []; });
+  out.marks = out.marks && typeof out.marks === 'object' ? out.marks : {};
+  return out;
+}
+/* Combina dos copias: de cada cosa gana la versión más nueva. Los borrados viajan como marca durante 180 días. */
+export function merge(a, b, now = Date.now()) {
+  a = normalize(a); b = normalize(b);
+  const out = { ...b, marks: { ...b.marks } }, cutoff = now - 180 * 864e5;
+  for (const c of COLLECTIONS) {
+    const map = new Map(b[c].map(x => [x.id, x]));
+    a[c].forEach(x => { const y = map.get(x.id); if (!y || (x.updated || 0) > (y.updated || 0)) map.set(x.id, x); });
+    out[c] = [...map.values()].filter(x => !(x.deleted && (x.updated || 0) < cutoff));
+  }
+  for (const [k, v] of Object.entries(a.marks)) if (!out.marks[k] || v.t > out.marks[k].t) out.marks[k] = v;
+  return out;
+}
+
+/* ---------- compartido y privado ---------- */
+/* Lo que ven los dos va en "casa"; lo demás, en la parte privada de cada persona. */
+const SHARED = ['shop', 'chores'], MIXED = ['tasks', 'dates']; // las mixtas son compartidas salvo que tengan priv
+const sharedMark = k => /^(m|c|p)\|/.test(k); // comidas, limpiezas y nombres
+/* Devuelve la parte pedida siempre en el mismo orden, para poder comparar dos copias como texto. */
+export function part(data, which) {
+  const casa = which === 'casa', out = { v: 1 };
+  if (!casa) { out.me = data.me; out.casaKey = data.casaKey; }
+  for (const c of COLLECTIONS) {
+    out[c] = (data[c] || []).filter(x => (MIXED.includes(c) ? !x.priv : SHARED.includes(c)) === casa).sort((a, b) => a.id < b.id ? -1 : 1);
+  }
+  out.marks = Object.fromEntries(Object.entries(data.marks || {}).filter(([k]) => sharedMark(k) === casa).sort(([a], [b]) => a < b ? -1 : 1));
+  return out;
+}
+export function join(priv, casa) {
+  const out = { v: 1, me: priv.me, casaKey: priv.casaKey };
+  priv = normalize(priv); casa = normalize(casa);
+  for (const c of COLLECTIONS) out[c] = [...priv[c], ...casa[c]];
+  out.marks = { ...casa.marks, ...priv.marks };
+  return out;
+}
