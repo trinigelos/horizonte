@@ -57,7 +57,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 11; // igual que en sw.js
+const VERSION = 12; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -382,7 +382,7 @@ function periodMoves() {
   return all('moves').filter(m => m.date.startsWith(UI.month) && (!who || (who === 'priv' ? m.priv : m.who === who && !m.priv))).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
 }
 const periodName = () => { const [y, mo] = UI.month.split('-'); return mo ? `${cap(L.MONTHS[mo - 1])} ${y}` : `Todo ${y}`; };
-const moveRow = m => `<li><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(noteOf(m) || (m.kind === 'in' ? 'Ingreso' : catName('out', catOf(m))))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[(isRefund(m) && !isOwn(m) ? 'Devolución, ' : '') + catName(sideOf(m), catOf(m)), payOf(m) !== NOPAY && esc(payOf(m)), relDate(m.date), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${isOwn(m) ? 'own' : m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button></li>`;
+const moveRow = m => `<li class="mrow"><button class="row" ${act('move-edit', { id: m.id })}><span>${esc(noteOf(m) || (m.kind === 'in' ? 'Ingreso' : catName('out', catOf(m))))}${m.priv ? ' ' + scopeIcon(true) : ''}<small>${[(isRefund(m) && !isOwn(m) ? 'Devolución, ' : '') + catName(sideOf(m), catOf(m)), payOf(m) !== NOPAY && esc(payOf(m)), relDate(m.date), together() && !m.priv && esc(personName(m.who))].filter(Boolean).join(', ')}</small></span><b class="${isOwn(m) ? 'own' : m.kind === 'in' ? 'in' : ''}">${m.kind === 'in' ? '+' : '−'}${money(m.amount)}</b></button><button class="chip-own" ${act('own', { id: m.id })} aria-label="${isOwn(m) ? 'Sacar de traspasos' : 'Marcar como traspaso'}: ${esc(noteOf(m) || 'movimiento')}, ${money(m.amount)}">${isOwn(m) ? 'Sacar de traspasos' : 'Marcar como traspaso'}</button></li>`;
 /* una carpeta que se abre y se cierra, con cada movimiento una sola vez */
 function folder(id, name, ms, sum, none, extra = '') {
   const all = UI.full[id], shown = all ? ms : ms.slice(0, 40);
@@ -439,16 +439,17 @@ async function loadStatement(file) {
   const ms = stamped.map(m => {
     const id = m.id, known = learned(m.kind, m.note);
     if (known && !m.sure && !isRefund(m)) m.cat = known;
-    m.own = m.own || L.isNamed(L.transferText(m.detail, m.kind), bankNames()) || (!L.party(m.detail, m.kind) && mark(learnKey(m.kind, m.note)) === 'own');
+    m.own = m.own || L.isNamed(L.transferText(m.detail, m.kind), bankNames()) || mark(learnKey(m.kind, m.note)) === 'own';
     // lo cargado antes sin categoría de ingreso se puede completar volviendo a cargar el archivo
-    const old = mine.find(x => x.id === id), fill = !!old && m.sure && m.kind === 'in' && old.kind === 'in' && !old.cat;
+    const old = mine.find(x => x.id === id), fill = !!old && !old.ownBy && m.sure && m.kind === 'in' && old.kind === 'in' && !old.cat;
     if (fill) return { ...m, id, fill, info: 'Ya está cargado, se le agrega la categoría' };
+    if (old?.ownBy) { m.own = !!old.own; m.hand = true; } // lo elegido a mano se respeta aunque se vuelva a cargar
     const dup = old ? 'Ya está cargado' : S.data.moves.some(x => x.id === id) ? 'Ya lo habías cargado y lo borraste o cambiaste' : (t => t ? `Parece repetido de «${t.note || 'sin detalle'}», ${relDate(t.date)}` : '')(twin(m));
     return { ...m, id, dup, acct: m.acct || r.acct };
   });
   // si una punta es traspaso, la otra también, aunque su texto no lo diga; vale para lo ya cargado
   const pairs = [], stored = mine.filter(x => x.id.startsWith('ext-') && !ms.some(m => m.id === x.id)).map(x => ({ ...x, own: isOwn(x) })), every = [...ms.filter(m => !m.dup && !m.fill).map(m => Object.assign(m, { who: S.data.me })), ...stored];
-  for (const m of every.filter(x => x.own)) { const o = L.otherEnd(m, every); if (o && !o.own && !L.party(o.note, o.kind)) { o.own = true; if (stored.includes(o)) pairs.push(o.id); } }
+  for (const m of every.filter(x => x.own)) { const o = L.otherEnd(m, every); if (o && !o.own && !o.ownBy && !o.hand && !L.party(o.note, o.kind)) { o.own = true; if (stored.includes(o)) pairs.push(o.id); } }
   const tot = k => money(cents(ms.filter(m => m.kind === k).reduce((s, m) => s + m.amount, 0)));
   // o: gasto, i: ingreso, r: devolución de un gasto
   const opts = m => { const g = (n, h) => `<optgroup label="${n}">${h}</optgroup>`, out = g('Gasto', catOptions(L.CATS, m.kind === 'out' && m.cat, 'o:')), inn = g('Ingreso', catOptions(L.INCOME, m.kind === 'in' && m.cat, 'i:')), back = g('Devolución de un gasto', catOptions(L.CATS, m.kind === 'in' && m.cat, 'r:')), own = g('No cuenta', `<option value="x:own" ${m.own ? 'selected' : ''}>Traspaso entre ustedes</option>`); return (m.kind === 'out' ? out + inn : inn + back + (r.unsure ? out : '')) + own; };
@@ -465,7 +466,7 @@ async function loadStatement(file) {
       if (own) { if (!m.own && L.merchantKey(m.note)) setMark(learnKey(kind, m.note), 'own'); }
       else if (L.merchantKey(m.note) && (m.sure ? how !== 'r' : c !== m.cat)) setMark(learnKey(kind, m.note), c); // aprendo la categoría de ese comercio o persona
       if (m.fill) { put('moves', { id: m.id, kind, own, ...(own ? {} : { cat: c }) }); continue; }
-      put('moves', { id: m.id, kind, amount: m.amount, note: L.cleanNote(m.note, m.kind), catBy: !own && (m.sure || c !== m.cat), date: m.date, own, ownBy: own !== !!m.own, cat: own ? '' : c, acct: L.payName(m.acct && m.acct !== r.acct ? m.acct : acct), who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
+      put('moves', { id: m.id, kind, amount: m.amount, note: L.cleanNote(m.note, m.kind), catBy: !own && (m.sure || c !== m.cat), date: m.date, own, ownBy: !!m.hand || own !== !!m.own, cat: own ? '' : c, acct: L.payName(m.acct && m.acct !== r.acct ? m.acct : acct), who: who === 'priv' ? '' : who, priv: who === 'priv', deleted: false });
     }
     pairs.forEach(id => put('moves', { id, own: true }));
     UI.month = ms[pick[pick.length - 1]].date.slice(0, 7); commit(); toast(`${plural(pick.length, 'movimiento cargado', 'movimientos cargados')}.`);
@@ -756,6 +757,17 @@ const ACTIONS = {
   'alert-ok': d => { const k = `x|${d.id}|${today()}`; setMark(k, true); commit(); toast('Alerta lista.', 'Deshacer', () => { setMark(k, false); commit(); }); },
   span: () => { UI.month = UI.month.length === 4 ? (today().startsWith(UI.month) ? today().slice(0, 7) : UI.month + '-12') : UI.month.slice(0, 4); render(true); },
   'bank-names': () => openSheet('Sus nombres en el banco', `${field('Nombre y apellido de cada uno', `<input name="names" value="${esc(mark('k|@'))}" maxlength="200" placeholder="Ana Pérez, Juan Gómez">`, 'Separados por una coma. Solo los movimientos entre estas personas son traspasos.')}`, f => { const v = need(f.get('names'), 'Escribí los nombres.'); if (L.splitNames(v).some(n => !/\s/.test(n))) throw new Error('Poné nombre y apellido de cada uno, separados por una coma.'); setMark('k|@', v); commit(); }),
+  /* lo que se marca acá queda como elegido a mano: manda sobre lo que la app reconozca */
+  own: d => {
+    const m = S.data.moves.find(x => x.id === d.id); if (!m) return;
+    const own = !isOwn(m), name = noteOf(m), key = L.merchantKey(name), lk = learnKey(m.kind, m.note), set = x => put('moves', { id: x.id, own, ownBy: true });
+    const same = key ? all('moves').filter(x => x.id !== m.id && x.kind === m.kind && isOwn(x) !== own && L.merchantKey(noteOf(x)) === key) : [];
+    set(m); if (key && own) setMark(lk, 'own'); else if (key && mark(lk) === 'own') setMark(lk, '');
+    if (own) UI.fold.own = true;
+    commit();
+    const done = own ? 'Pasó a Traspasos: ya no cuenta.' : `Pasó a ${sideOf(S.data.moves.find(x => x.id === d.id)) === 'in' ? 'Ingresos' : 'Egresos'}.`;
+    if (same.length) toast(`${done} Hay ${same.length} más de «${name}».`, 'Cambiarlos también', () => { same.forEach(set); commit(); toast('Listo, cambiados.'); }); else toast(done);
+  },
   slice: d => { UI.slice = UI.slice === d.id ? '' : d.id; if (UI.slice) UI.fold.out = true; render(true); if (UI.slice) $('[data-fold=out]')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
   'all-moves': d => { UI.full[d.id] = true; render(true); },
   'note-edit': d => editNote(d.id && find('notes', d.id) || undefined),
