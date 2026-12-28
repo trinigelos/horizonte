@@ -21,6 +21,20 @@ test('captura: tareas con fecha y hora', () => {
   task('comprar pasajes el sábado', { type: 'task', title: 'Comprar pasajes', date: '2027-01-02' });
   task('algo 31/2', { date: '' });
 });
+test('captura: turnos con fecha, hora y dirección', () => {
+  const r = { type: 'task', title: 'Turno medico', date: '2027-01-20', time: '10:30', place: 'Medicina di Prueba Via Ejemplo Largo 41, 00100 Roma' };
+  task('Turno medico, 20 enero 10:30 en Medicina di Prueba Via Ejemplo Largo 41, 00100 Roma', r);
+  task('Turno medico, 20 enero en Medicina di Prueba Via Ejemplo Largo 41, 00100 Roma a las 10:30', r);
+  task('turno medico martes 20 de enero de 2027 alle 10.30 en Medicina di Prueba Via Ejemplo Largo 41, 00100 Roma', r);
+  task('dentista 5 feb 9hs Via 25 Aprile 3', { title: 'Dentista', date: '2027-02-05', time: '09:00', place: 'Via 25 Aprile 3' });
+  task('visita 3 gennaio ore 15 in Piazza Prueba', { title: 'Visita', date: '2027-01-03', time: '15:00', place: 'Piazza Prueba' });
+  task('turno el 8 a las 11', { title: 'Turno', date: '2027-01-08', time: '11:00', place: '' });
+  task('turno día 30 11hs', { title: 'Turno', date: '2026-12-30' });
+  task('cena en lo de Ana mañana 21hs', { title: 'Cena en lo de Ana', date: '2026-12-28', place: '' });
+  task('llamada via zoom mañana 10hs', { title: 'Llamada via zoom', place: '' });
+  task('corso de italiano nivel 2 mañana 18hs', { title: 'Corso de italiano nivel 2', place: '' });
+  task('comprar 2 martillos', { title: undefined }); task('jugar 3 marcianitos', { title: 'Jugar 3 marcianitos', date: '' });
+});
 test('captura: plata, compras y notas', () => {
   task('gasté 12,50 en el super', { type: 'expense', amount: 12.5, cat: 'super', note: 'Super' });
   task('pagué €30 de luz', { type: 'expense', amount: 30, cat: 'casa', note: 'Luz' });

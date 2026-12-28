@@ -57,7 +57,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 15; // igual que en sw.js
+const VERSION = 16; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -143,7 +143,7 @@ function taskRow(t, { date = true } = {}) {
   return `<li class="task ${t.done ? 'done' : ''} ${UI.pick === t.id && UI.view === 'hoy' ? 'picked' : ''}">
     <button class="tick" ${act('tick', { id: t.id })} aria-pressed="${!!t.done}" aria-label="${t.done ? 'Desmarcar' : 'Marcar como hecha'}: ${esc(t.title)}">${icon('check')}</button>
     <button class="task-b" ${act('task', { id: t.id })}><span class="t">${esc(t.title)}</span>
-      ${meta || t.repeat ? `<span class="m ${late ? 'late' : ''}">${late ? 'Atrasada, ' : ''}${meta}${t.repeat ? icon('repeat') : ''}</span>` : ''}</button>
+      ${meta || t.repeat ? `<span class="m ${late ? 'late' : ''}">${late ? 'Atrasada, ' : ''}${meta}${t.repeat ? icon('repeat') : ''}</span>` : ''}${t.place ? `<span class="m">${esc(t.place)}</span>` : ''}</button>
     ${t.priv ? scopeIcon(true) : whoPill('tasks', t)}
     ${t.star ? `<span class="star" title="Importante">${icon('star')}<span class="sr">Importante</span></span>` : ''}</li>`;
 }
@@ -192,7 +192,7 @@ function captureHint(text) {
   const p = L.parseCapture(text, today());
   if (!p) return 'También: «gasté 12 en el súper», «comprar pan», «alerta sacar la basura 21hs».';
   if (p.type === 'alert') return `Alerta <b>${esc(p.text)}</b>, ${relDate(p.date)}` + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
-  if (p.type === 'task') return `Tarea <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.star ? ', importante' : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
+  if (p.type === 'task') return `${p.date ? 'A la agenda:' : 'Tarea'} <b>${esc(p.title)}</b>` + (p.date ? `, ${relDate(p.date)}` : ', sin fecha') + (p.time ? ` a las ${p.time}` : '') + (p.repeat ? `, ${L.REPEATS[p.repeat].toLowerCase()}` : '') + (p.place ? `, en <b>${esc(p.place)}</b>` : '') + (p.star ? ', importante' : '') + (p.priv ? '. Solo la ves vos' : '. Compartida');
   if ((p.type === 'income' || p.type === 'expense') && ownNote(p.note)) return `Traspaso de <b>${esc(money(p.amount))}</b> entre ustedes. No cuenta como ingreso ni gasto`;
   if (p.type === 'expense') return `Gasto de <b>${esc(money(p.amount))}</b> en ${L.CATS[p.cat].name.toLowerCase()}${p.acct ? `, ${p.acct}` : ''}. Compartido`;
   if (p.type === 'income') return `Ingreso de <b>${esc(money(p.amount))}</b>, ${L.INCOME[p.cat].name.toLowerCase()}${p.acct ? `, ${p.acct}` : ''}. Compartido`;
@@ -202,7 +202,7 @@ function captureHint(text) {
 function capture(text, spoken) {
   const p = L.parseCapture(text, today()); if (!p) return;
   let msg, c, ids;
-  if (p.type === 'task') { const { type, ...t } = p; c = 'tasks'; ids = [put(c, { ...t, who: t.priv ? '' : S.data.me, day: t.date ? dayNum(t.date) : 0, done: false }).id]; msg = p.date ? `Tarea anotada para ${relDate(p.date)}.` : 'Tarea anotada, sin fecha.'; }
+  if (p.type === 'task') { const { type, ...t } = p; c = 'tasks'; ids = [put(c, { ...t, who: t.priv ? '' : S.data.me, day: t.date ? dayNum(t.date) : 0, done: false }).id]; msg = p.date ? `Anotado en la agenda para ${relDate(p.date).replace(/^(?=\d)/, 'el ')}${p.time ? ` a las ${p.time}` : ''}.` : 'Tarea anotada, sin fecha.'; }
   else if (p.type === 'alert') { const { type, ...a } = p; c = 'alerts'; ids = [put(c, { ...a, who: '' }).id]; msg = `Alerta anotada para ${relDate(p.date)}.`; }
   else if (p.type === 'shopping') { c = 'shop'; ids = p.items.map(x => put(c, { text: x, done: false }).id); msg = 'Agregado a la lista del súper.'; }
   else if (p.type === 'note') { c = 'notes'; ids = [put(c, { text: p.text }).id]; msg = 'Nota guardada.'; }
@@ -308,7 +308,7 @@ async function viewFile(id) {
     ${field('Pasar un horario a la agenda', '<input name="text" autocomplete="off" placeholder="lunes 19hs entrenamiento">')}
     ${together() ? field('Para quién', `<select name="who">${people().map(p => `<option value="${esc(p.id)}" ${p.id === f.by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="">Los dos</option></select>`) : ''}<ul class="added">${added()}</ul>`, d => {
     const p = L.parseInWeek(d.get('text'), f.week); if (!p) throw new Error('Escribí el día de esa semana y qué es. Por ejemplo: sábado 15:30 partido.');
-    put('tasks', { title: p.title, date: p.date, time: p.time, repeat: '', star: p.star, priv: false, who: d.get('who') ?? S.data.me, day: dayNum(p.date), done: false, from: id }); commit();
+    put('tasks', { title: p.title, place: p.place || '', date: p.date, time: p.time, repeat: '', star: p.star, priv: false, who: d.get('who') ?? S.data.me, day: dayNum(p.date), done: false, from: id }); commit();
     $('.added', sheet).innerHTML = added(); $('#sheet-err').hidden = true; const i = $('[name=text]', sheet); i.value = ''; i.focus();
     return true;
   });
@@ -599,13 +599,14 @@ const need = (v, msg) => { v = String(v || '').trim(); if (!v) throw new Error(m
 const editTask = (t = {}) => openSheet(t.id ? 'Editar tarea' : 'Nueva tarea', `
   ${field('Qué', `<input name="title" value="${esc(t.title)}" maxlength="300">`)}
   <div class="two">${field('Día', `<input type="date" name="date" value="${esc(t.date)}">`)}${field('Hora', `<input type="time" name="time" value="${esc(t.time)}">`)}</div>
+  ${field('Dónde', `<input name="place" value="${esc(t.place)}" maxlength="200" placeholder="Dirección o lugar">`)}${t.place ? `<a class="link map" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(t.place)}" target="_blank" rel="noopener noreferrer">Ver en el mapa</a>` : ''}
   ${whoSelect(t, S.data.me)}
   ${field('Repetir', `<select name="repeat">${Object.entries(L.REPEATS).map(([k, n]) => `<option value="${k}" ${k === (t.repeat || '') ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
   <div><label class="check"><input type="checkbox" name="star" ${t.star ? 'checked' : ''}> Es importante</label>
   <label class="check"><input type="checkbox" name="home" ${t.home ? 'checked' : ''}> Es de la casa</label></div>
   ${field('Detalles', `<textarea name="notes" rows="3">${esc(t.notes)}</textarea>`)}`, f => {
   const time = f.get('time'), repeat = f.get('repeat'), date = f.get('date') || (time || repeat ? today() : '');
-  putWho('tasks', t, { title: need(f.get('title'), 'Escribí qué hay que hacer.'), date, time, end: time === t.time ? t.end || '' : '', repeat, star: !!f.get('star'), home: !!f.get('home'), notes: f.get('notes').trim(), day: date ? (date === t.date && t.day) || dayNum(date) : 0, ...(t.id ? {} : { done: false }) }, f.get('who'));
+  putWho('tasks', t, { title: need(f.get('title'), 'Escribí qué hay que hacer.'), date, time, end: time === t.time ? t.end || '' : '', repeat, place: f.get('place').trim(), star: !!f.get('star'), home: !!f.get('home'), notes: f.get('notes').trim(), day: date ? (date === t.date && t.day) || dayNum(date) : 0, ...(t.id ? {} : { done: false }) }, f.get('who'));
   commit();
 }, delBtn('tasks', t.id, 'La tarea'));
 
@@ -806,7 +807,7 @@ $('#view').addEventListener('submit', e => {
   if (e.target.dataset.form === 'home') {
     const p = L.parseCapture(text, today()); if (!p) return;
     const x = p.type === 'task' ? p : { title: cap(text.trim()), date: '', time: '', repeat: '', star: false };
-    put('tasks', { title: x.title, date: x.date, time: x.time, repeat: x.repeat, star: x.star, who: '', priv: !!x.priv, day: x.date ? dayNum(x.date) : 0, home: true, done: false }); commit(); $('#home-in').focus();
+    put('tasks', { title: x.title, place: x.place || '', date: x.date, time: x.time, repeat: x.repeat, star: x.star, who: '', priv: !!x.priv, day: x.date ? dayNum(x.date) : 0, home: true, done: false }); commit(); $('#home-in').focus();
   }
   if (e.target.dataset.form === 'shop') { const items = text.split(',').map(s => cap(s.trim())).filter(Boolean); if (!items.length) return; items.forEach(x => put('shop', { text: x, done: false })); commit(); $('#shop-in').focus(); toast('Agregado a la lista del súper.'); }
 });

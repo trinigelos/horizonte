@@ -153,6 +153,12 @@ export function parseAmount(s) {
 const L = '(?<![\\p{L}\\d])', R = '(?![\\p{L}\\d])';
 const rx = body => new RegExp(L + '(?:' + body + ')' + R, 'iu');
 
+/* meses en español (enteros o abreviados) y en italiano */
+const MONTH_RX = [...MONTHS, 'setiembre', 'gennaio', 'febbraio', 'aprile', 'maggio', 'giugno', 'luglio', 'settembre', 'ottobre', 'dicembre', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'sep', 'oct', 'nov', 'dic'].join('|');
+const IT = { gen: 1, mag: 5, giu: 6, lug: 7, set: 9, ott: 10 };
+const monthNo = w => { const k = norm(w).slice(0, 3); return IT[k] || MONTHS.findIndex(x => x.startsWith(k)) + 1; };
+const STREETS = 'via|viale|piazza|piazzale|vicolo|calle|avenida|avda\\.?|av\\.?|plaza|corso|largo|paseo|strada';
+
 function takeDate(text, today) {
   let date = null, repeat = '';
   const take = (re, fn) => {
@@ -184,8 +190,11 @@ function takeDate(text, today) {
   take(rx('pasado ma[ñn]ana'), () => addDays(today, 2));
   take(rx('en (\\d{1,3}) d[ií]as?'), x => addDays(today, +x[1]));
   take(rx('en (una|\\d{1,2}) semanas?'), x => addDays(today, 7 * (x[1].toLowerCase() === 'una' ? 1 : +x[1])));
-  take(rx(`(?:el )?(\\d{1,2}) de (${MONTHS.join('|')})(?: de (\\d{4}))?`), x => dayMonth(x[1], MONTHS.indexOf(x[2].toLowerCase()) + 1, x[3]));
-  take(rx('(?:el )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?'), x => dayMonth(x[1], x[2], x[3]));
+  // "20 de enero", "20 enero", "martes 20 ene 2027"; no confunde calles como "Via 25 Aprile"
+  const lead = `(?:(?:el |este )?(?:${dow}),? )?(?:el )?(?:d[ií]a )?`;
+  take(rx(`(?<!(?:${STREETS}) )${lead}(\\d{1,2})[°º]? (?:de )?(${MONTH_RX})\\.?(?:(?: del?)? (\\d{4})(?!\\d))?`), x => dayMonth(x[1], monthNo(x[2]), x[3]));
+  take(rx(`${lead}(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?`), x => dayMonth(x[1], x[2], x[3]));
+  take(rx('(?:el )?d[ií]a (\\d{1,2})|el (\\d{1,2})(?=\\s*(?:$|[,.;]|en |con ))'), x => { const n = +(x[1] || x[2]), first = today.slice(0, 7) + '-01'; for (let i = 0; i < 3; i++) { const ym = addMonths(first, i).slice(0, 7), r = `${ym}-${pad(n)}`; if (r >= today && valid(+ym.slice(0, 4), +ym.slice(5), n)) return r; } return null; });
   take(rx(`(?:el |este |pr[oó]ximo |el pr[oó]ximo )?(${dow})`), x => upcoming(x[1]));
   take(rx('hoy'), () => today);
   take(rx('ma[ñn]ana'), () => addDays(today, 1));
@@ -205,7 +214,7 @@ function takeTime(text) {
   if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(?:hs? )?(?:de|a|por) la (ma[ñn]ana|tarde|noche)'))) && set(m, m[1], m[2], m[3])) return { text, time };
   if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(am|pm)'))) && set(m, m[1], m[2], m[3])) return { text, time };
   if ((m = text.match(rx('(?:a las? )?(\\d{1,2})(?:[:.](\\d{2}))? ?(?:hs|h|horas)'))) && set(m, m[1], m[2])) return { text, time };
-  if ((m = text.match(rx('a las? (\\d{1,2})(?:[:.](\\d{2}))?'))) && set(m, m[1], m[2])) return { text, time };
+  if ((m = text.match(rx('(?:a las?|alle|ore) (\\d{1,2})(?:[:.](\\d{2}))?'))) && set(m, m[1], m[2])) return { text, time };
   if ((m = text.match(rx('(\\d{1,2}):(\\d{2})'))) && set(m, m[1], m[2])) return { text, time };
   if ((m = text.match(rx('(?:a|por|de) la (ma[ñn]ana|tarde|noche)')))) {
     time = /^ma/i.test(m[1]) ? '09:00' : /^t/i.test(m[1]) ? '16:00' : '21:00'; text = text.replace(m[0], ' ');
@@ -213,6 +222,14 @@ function takeTime(text) {
   return { text, time };
 }
 const tidy = s => cap(s.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,;:-]+$/g, '').replace(/\s(el|a|para el|para)$/i, '').trim());
+
+/* separa el lugar cuando hay una dirección: "turno en Medicina X Via Roma 41, 00100 Ciudad" */
+const STREET = `(?:(?:via|viale|piazza|piazzale|vicolo|calle|avenida|avda\\.?|av\\.?|plaza)\\s+(?!zoom|mail|e-?mail|whats|teams|meet|skype|tel|video)|(?:corso|largo|paseo|strada)\\s+(?!de |di |con |por |en ))[\\p{L}\\d]`;
+export function takePlace(text) {
+  const after = text.match(new RegExp(`^(.*\\S)\\s+(?:en|in|presso)\\s+((?:(?!\\s(?:en|in|presso)\\s).)*?(?:${L}${STREET}|${L}\\d{5}\\s+\\p{L}).*)$`, 'isu'));
+  const m = after || text.match(new RegExp(`^(.*\\S)\\s+(${STREET}[^\\d]{0,50}\\d.*)$`, 'isu'));
+  return m && /\p{L}/u.test(m[1]) ? { text: m[1], place: tidy(m[2]) } : { text, place: '' };
+}
 
 /* Convierte una frase en tarea, gasto, ingreso, compra o nota. Devuelve null si no hay nada. */
 export function parseCapture(raw, today) {
@@ -247,15 +264,15 @@ export function parseCapture(raw, today) {
   const secret = rx('privad[oa]|solo para m[ií]');
   const priv = secret.test(d.text); d.text = d.text.replace(secret, ' ');
   const star = /!/.test(d.text) || rx('importante|urgente').test(d.text);
-  const title = tidy(d.text.replace(/!+/g, ' ').replace(rx('importante|urgente'), ' '));
+  const spot = takePlace(d.text.replace(/!+/g, ' ').replace(rx('importante|urgente'), ' ').replace(/\s+/g, ' ').trim()), title = tidy(spot.text);
   if (!title) return null;
-  return { type: 'task', title, date: d.date || (t.time ? today : ''), time: t.time, repeat: d.repeat, star, priv };
+  return { type: 'task', title, place: spot.place, date: d.date || (t.time ? today : ''), time: t.time, repeat: d.repeat, star, priv };
 }
 
 /* Un horario leído de un adjunto: "lunes 19hs entrenamiento" cae en la semana de ese adjunto. Null si falta el día. */
 export function parseInWeek(text, monday) {
   const p = parseCapture(text, addDays(monday, -1));
-  return p && p.type === 'task' && p.date >= monday && p.date <= addDays(monday, 6) && new RegExp(L + '(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\\d{1,2}/\\d{1,2}|\\d{1,2} de \\p{L}+)' + R, 'iu').test(text) ? p : null;
+  return p && p.type === 'task' && p.date >= monday && p.date <= addDays(monday, 6) && new RegExp(L + '(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\\d{1,2}/\\d{1,2}|\\d{1,2} (?:de )?(?:' + MONTH_RX + '))' + R, 'iu').test(text) ? p : null;
 }
 
 /* ¿la alerta suena ese día? */
