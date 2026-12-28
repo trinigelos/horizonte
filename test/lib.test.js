@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, guessIn, party, transferText, finecoStyle, guessCat, splitNames, otherEnd } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, guessIn, party, transferText, finecoStyle, guessCat, staleOwn, splitNames, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -115,6 +115,14 @@ test('quién manda y quién recibe', () => {
   assert.ok(own('Ordinante: GOMEZ JUAN E PEREZ ANA Beneficiario: Ana Perez Banca Ordinante: X', 'in')); assert.ok(own('Ord: Juan Gomez Ben: Ana Perez', 'in')); assert.ok(own('Ben: Ana Perez Ins: 01/01/2026', 'out'));
   assert.ok(finecoStyle(a) && finecoStyle(b));
   assert.equal(party('Ord: Ana Perez Ben: Rosa Prueba Ins: 1', 'out'), 'Rosa Prueba'); assert.ok(!own('Ord: Ana Perez Ben: Rosa Prueba', 'out')); assert.equal(party('Esselunga'), ''); assert.equal(party('Banca Ordinante: X'), '');
+});
+test('traspasos mal marcados por versiones anteriores', () => {
+  assert.ok(staleOwn('Bonifico Laura Bianchi Revolut Bank')); assert.ok(!staleOwn('Bonifico verso N26')); assert.ok(!staleOwn('Ana Pérez'));
+  assert.deepEqual(splitNames('Ana Pérez Juan Gómez'), ['Ana Pérez', 'Juan Gómez']); assert.deepEqual(splitNames('Ana Pérez, Juan Gómez'), ['Ana Pérez', 'Juan Gómez']); assert.deepEqual(splitNames('Ana Pérez'), ['Ana Pérez']);
+});
+test('la versión que se muestra es la publicada', async () => {
+  const { readFileSync } = await import('node:fs'), read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  assert.equal(read('js/app.js').match(/const VERSION = (\d+)/)[1], read('sw.js').match(/horizonte-(\d+)/)[1]);
 });
 test('alertas del día', () => {
   task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });

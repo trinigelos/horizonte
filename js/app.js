@@ -57,6 +57,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
+const VERSION = 11; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -359,8 +360,8 @@ const bankNames = () => { const xs = L.splitNames(mark('k|@')); return xs.length
 const ownText = (s, kind) => { const t = L.transferText(s, kind); return L.looksOwn(t) || L.isNamed(t, bankNames()); };
 const isOwn = m => {
   if (m.ownBy || !m.id.startsWith('ext-')) return !!m.own;
-  if (L.party(m.note, m.kind)) return ownText(m.note, m.kind) || mark(learnKey(m.kind, m.note)) === 'own'; // el texto dice de quién es: manda sobre lo guardado
-  return !!m.own || ownText(m.note, m.kind);
+  if (L.party(m.note, m.kind)) return ownText(m.note, m.kind); // el texto dice de quién es: manda sobre lo guardado
+  return ownText(m.note, m.kind) || (!!m.own && !L.staleOwn(m.note));
 };
 const sideOf = m => isOwn(m) ? 'own' : m.kind === 'out' || isRefund(m) ? 'out' : 'in';
 /* lo que un archivo dejó en Otros se vuelve a adivinar; lo elegido a mano (catBy) no se toca */
@@ -438,7 +439,7 @@ async function loadStatement(file) {
   const ms = stamped.map(m => {
     const id = m.id, known = learned(m.kind, m.note);
     if (known && !m.sure && !isRefund(m)) m.cat = known;
-    m.own = m.own || L.isNamed(L.transferText(m.detail, m.kind), bankNames()) || mark(learnKey(m.kind, m.note)) === 'own';
+    m.own = m.own || L.isNamed(L.transferText(m.detail, m.kind), bankNames()) || (!L.party(m.detail, m.kind) && mark(learnKey(m.kind, m.note)) === 'own');
     // lo cargado antes sin categoría de ingreso se puede completar volviendo a cargar el archivo
     const old = mine.find(x => x.id === id), fill = !!old && m.sure && m.kind === 'in' && old.kind === 'in' && !old.cat;
     if (fill) return { ...m, id, fill, info: 'Ya está cargado, se le agrega la categoría' };
@@ -565,6 +566,7 @@ function vSettings() {
     <div class="btns">${St.hasToken() ? `<button class="btn" ${act('sync')}>Sincronizar ahora</button>` : ''}<button class="btn" ${act('token')}>${St.hasToken() ? 'Cambiar token' : 'Conectar con GitHub'}</button></div></section>
   <section><h2>Seguridad</h2><p class="mute">Con el código de recuperación podés elegir otra contraseña si te olvidás la tuya.</p><div class="btns"><button class="btn" ${act('code')}>${S.data.rec ? 'Ver mi código de recuperación' : 'Crear código de recuperación'}</button><button class="btn" ${act('pw')}>Cambiar contraseña</button><button class="btn" ${act('lock')}>Bloquear ahora</button><button class="btn danger" ${act('disconnect')}>Desconectar este dispositivo</button></div></section>
   <section><h2>Dictado</h2><p class="mute">${V.canDictate ? 'Tocá el micrófono de cualquier cuadro de texto y hablá. El de Hoy además lo guarda donde corresponde. El navegador puede mandar el audio a Google, Apple o Microsoft para convertirlo en texto; esta app no lo guarda.' : 'Este navegador no permite dictar desde la página. Probá con Chrome, o usá el micrófono del teclado del celular.'}</p></section>
+  <section><h2>Versión de la app</h2><p>${VERSION}. <span class="mute">Se actualiza sola.</span></p></section>
   <section><h2>Copia de seguridad</h2><p class="mute">El archivo se descarga sin cifrar: guardalo en un lugar privado.</p><div class="btns"><button class="btn" ${act('export')}>Descargar copia</button><label class="btn">Recuperar una copia<input type="file" id="import" accept="application/json,.json" class="sr"></label></div></section></div>`;
 }
 
@@ -940,6 +942,14 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (!S.data) return; if (document.hidden) { if (St.dirty()) St.sync(); } else { render(); St.pull(); } });
 addEventListener('online', () => St.pull());
 addEventListener('beforeunload', e => { if (S.data && St.hasToken() && St.dirty()) { St.sync(); e.preventDefault(); } });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+/* versión nueva: se busca al volver a la app y se aplica sola, cuando no hay nada a medio escribir ni sin guardar */
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const had = !!navigator.serviceWorker.controller; let fresh = false;
+  const busy = () => sheet.open || UI.draft || (S.data && St.dirty()) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || [...document.querySelectorAll('#gate input, #gate textarea')].some(i => i.value);
+  const apply = () => { if (fresh && !busy()) { fresh = false; location.reload(); } };
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) { r.update().catch(() => {}); apply(); } }));
+  navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; apply(); });
+  setInterval(apply, 5000);
+}
 
 if (!globalThis.crypto?.subtle) gate('<p class="err">Este navegador no puede cifrar los datos. Abrí la página con https.</p>'); else boot();

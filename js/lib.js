@@ -116,12 +116,18 @@ const MOVE = '\\b(?:bonifico|transfer|trasferimento|transferencia|retiro|preliev
 const OWN = new RegExp(['giroconto', 'top.?up', 'ricarica (?:conto|da|di|con|tramite|apple|google)', 'traspaso', 'entre cuentas', `${MOVE} ${TOWARD}${BANKS}\\b`, `^${BANKS}\\b`,
   `${MOVE} ${TOWARD}paypal\\b`, 'bank deposit to pp', 'general withdrawal', 'transfer to bank', '(?:trasferimento|transferencia|retiro|prelievo).{0,20}(?:conto|cuenta) bancari'].join('|'));
 export const looksOwn = text => { const t = norm(text); return OWN.test(t) && !FEE.test(t); };
+/* versiones anteriores marcaban como traspaso a cualquiera que nombrara un banco ("Bonifico Laura Bianchi Revolut Bank") */
+const LAX = new RegExp(`\\b(?:bonifico|transfer|trasferimento|transferencia|payment|pagamento|retiro|prelievo|deposito|versamento|aggiunta)\\b.{0,25}\\b(?:${BANKS}|paypal)\\b`);
+export const staleOwn = text => LAX.test(norm(text)) && !looksOwn(text);
 /* nombres: lista de nombres completos; tienen que estar todas las palabras, en cualquier orden */
 export function isNamed(text, names) {
   const words = norm(text).split(/[^a-z0-9]+/);
   return names.some(n => { const ws = norm(n).split(/[^a-z0-9]+/).filter(Boolean); return !!ws.length && ws.join('').length > 3 && ws.every(w => words.some(x => x === w || (ws.length === 1 && x.startsWith(w)))); });
 }
-export const splitNames = s => String(s || '').split(/[,;\n\/&+]+|\s+(?:y|e|and)\s+/i).map(x => x.trim()).filter(Boolean);
+export const splitNames = s => {
+  const xs = String(s || '').split(/[,;\n\/&+]+|\s+(?:y|e|and)\s+/i).map(x => x.trim()).filter(Boolean), ws = xs.length === 1 ? xs[0].split(/\s+/) : [];
+  return ws.length === 4 ? [ws.slice(0, 2).join(' '), ws.slice(2).join(' ')] : xs; // dos nombres y apellidos sin la coma
+};
 /* la otra punta de un traspaso: mismo importe, sentido contrario, otra cuenta, hasta 3 días; solo si hay una única candidata */
 export function otherEnd(m, list) {
   const place = x => `${norm(payName(x.acct))}|${x.who || ''}`;
