@@ -124,6 +124,7 @@ test('la versión que se muestra es la publicada', async () => {
   const { readFileSync } = await import('node:fs'), read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   assert.equal(read('js/app.js').match(/const VERSION = (\d+)/)[1], read('sw.js').match(/horizonte-(\d+)/)[1]);
 });
+test('categoría Amelie', () => { assert.equal(guessCat('Compra Amelie super'), 'amelie'); assert.equal(guessIn('Bonifico Amélie'), 'i-amelie'); });
 test('alertas del día', () => {
   task('alerta: sacar la basura 21hs', { type: 'alert', text: 'Sacar la basura', date: T, time: '21:00', repeat: '', priv: false });
   task('recordar mañana pagar la luz privado', { type: 'alert', text: 'Pagar la luz', date: '2026-12-28', priv: true });

@@ -50,10 +50,12 @@ export const CATS = {
   compras: { name: 'Compras', words: 'ropa zapatillas zapatos regalo libro amazon amzn zara shein vinted bershka nike adidas primark' },
   subs: { name: 'Suscripciones y teléfono', words: 'anthropic claude netflix spotify google icloud apple prime ionos vodafone lycamobile iliad tim windtre fastweb lightroom adobe openai disney' },
   lujos: { name: 'Lujos', words: 'lujo lujos' },
+  amelie: { name: 'Amelie', words: 'amelie' },
   otros: { name: 'Otros', words: '' }
 };
 export function guessCat(text) {
   const words = norm(text).split(/[^a-z0-9]+/);
+  if (/\bamelie\b/.test(norm(text))) return 'amelie';
   if (/\blujos?\b/.test(norm(text))) return 'lujos';
   if (/amazon prime|prime video/.test(norm(text))) return 'subs';
   if (/materass/.test(norm(text))) return 'hogar';
@@ -66,8 +68,9 @@ export const INCOME = {
   'i-premio': { name: 'Premios y extras', words: 'premio premios bonus bono aguinaldo' },
   'i-reint': { name: 'Reintegros y depósitos', words: 'rimborso rimborsi reembolso reintegro devolucion deposito refund' },
   'i-regalo': { name: 'Regalos', words: 'regalo regalos cumpleanos' },
-  'i-ventas': { name: 'Ventas', words: 'venta ventas pedido pedidos amelie torta tortas alfajor alfajores medialuna medialunas huevo huevos' },
+  'i-ventas': { name: 'Ventas', words: 'venta ventas pedido pedidos torta tortas alfajor alfajores medialuna medialunas huevo huevos' },
   'i-alquiler': { name: 'Alquiler', words: 'alquiler affitto' },
+  'i-amelie': { name: 'Amelie', words: 'amelie' },
   'i-personas': { name: 'Transferencias de personas', words: 'transferencia bonifico transfer' },
   'i-otros': { name: 'Otros ingresos', words: '' }
 };
