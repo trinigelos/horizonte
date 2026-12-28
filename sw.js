@@ -1,5 +1,5 @@
 /* Deja la app disponible sin conexión: primero la red, y si falla, la última copia. No toca la API de GitHub. */
-const CACHE = 'horizonte-14';
+const CACHE = 'horizonte-15';
 const SHELL = ['./', 'app.css', 'js/theme.js', 'js/app.js', 'js/store.js', 'js/lib.js', 'js/voice.js', 'manifest.json', 'icon.svg', 'icon-180.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(

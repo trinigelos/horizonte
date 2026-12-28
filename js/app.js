@@ -57,7 +57,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 14; // igual que en sw.js
+const VERSION = 15; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -168,14 +168,16 @@ const field = (label, input, hint = '') => `<label class="f"><span>${label}</spa
 /* ---------- Hoy ---------- */
 const clock = () => { const h = hourNow(); return `${Math.floor(h)}:${L.pad(Math.floor(h % 1 * 60 + 1e-6))}`; };
 const alertsOn = d => all('alerts').filter(a => mine(a) && L.alertOn(a, d) && !mark(`x|${a.id}|${d}`)).sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.created - b.created);
+/* las rutinas de la casa avisan solo los días elegidos, a quien le tocan */
+const choreAlerts = d => all('chores').filter(c => c.alert !== false && mine(c) && L.choreOn(c, d) && !choreDone(c, d));
 function clockHeader() {
   const t = today(), open = all('tasks').filter(x => mine(x) && !x.done && !over(x) && x.date && x.date <= t), next = open.filter(x => x.date === t && x.time && x.time >= hm(hourNow())).sort(byWhen)[0];
   const line = !open.length ? 'No hay nada pendiente para hoy.' : (open.length === 1 ? 'Queda 1 cosa para hoy.' : `Quedan ${open.length} cosas para hoy.`) + (next ? ` Sigue ${esc(next.title)}, a las ${next.time}.` : '');
   return `<header class="now-h"><p class="clock"><time id="clock">${clock()}</time></p><div><h1>${cap(dayName(t))} <br>${dayNum(t)} de ${monthName(t)}</h1><p>${line}</p></div></header>`;
 }
 function alertBox() {
-  const t = today(), list = alertsOn(t), now = hm(hourNow());
-  return `<section class="alerts" aria-label="Alertas de hoy">${list.map(a => { const due = a.time && a.time <= now; return `<div class="alert ${due ? 'due' : ''}"><button class="alert-b" ${act('alert-edit', { id: a.id })}>${icon('bell')}<span><b>${esc(a.text)}</b>${a.time || a.repeat || a.priv ? `<small>${[a.time && (due ? 'Era a las ' : 'A las ') + a.time, a.repeat && L.REPEATS[a.repeat].toLowerCase(), a.priv && 'solo vos'].filter(Boolean).join(', ')}</small>` : ''}</span></button><button class="btn" ${act('alert-ok', { id: a.id })} aria-label="Listo: ${esc(a.text)}">Listo</button></div>`; }).join('')}
+  const t = today(), now = hm(hourNow()), list = [...alertsOn(t), ...choreAlerts(t).map(c => ({ ...c, text: c.title, chore: true }))].sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.created - b.created);
+  return `<section class="alerts" aria-label="Alertas de hoy">${list.map(a => { const due = a.time && a.time <= now; return `<div class="alert ${due ? 'due' : ''}"><button class="alert-b" ${act(a.chore ? 'chore-edit' : 'alert-edit', { id: a.id })}>${icon(a.chore ? 'casa' : 'bell')}<span><b>${esc(a.text)}</b>${a.time || a.repeat || a.priv || a.chore ? `<small>${[a.time && (due ? 'Era a las ' : 'A las ') + a.time, a.repeat && L.REPEATS[a.repeat].toLowerCase(), a.priv && 'solo vos', a.chore && (a.time ? 'en casa' : 'En casa')].filter(Boolean).join(', ')}</small>` : ''}</span></button><button class="btn" ${act(a.chore ? 'chore' : 'alert-ok', { id: a.id })} aria-label="Listo: ${esc(a.text)}">Listo</button></div>`; }).join('')}
     <button class="link add" ${act('alert-edit')}>${icon('bell')}${list.length ? 'Agregar otra alerta' : 'Agregar una alerta para hoy'}</button></section>`;
 }
 function captureBox() {
@@ -217,7 +219,7 @@ function vToday() {
   const habits = all('habits').filter(h => h.days.includes(parseD(t).getDay()));
   const soon = datesSoon(14), shop = all('shop').filter(x => !x.done).length;
   const meals = MEALS.map(([k, n]) => [n, mark(`m|${t}|${k}`)]).filter(x => x[1]);
-  const chores = all('chores').filter(c => L.choreDue(c, t));
+  const warned = choreAlerts(t), chores = all('chores').filter(c => L.choreDue(c, t) && !warned.some(x => x.id === c.id)); // lo que ya está arriba como alerta no se repite
   const mood = mark(`jm|${t}`);
   return `${clockHeader()}${alertBox()}${captureBox()}${S.data.rec ? '' : `<div class="notice"><p>Todavía no tenés código de recuperación. Sin él, si olvidás tu contraseña no podés entrar en un dispositivo nuevo.</p><button class="btn" ${act('code')}>Crear código</button></div>`}
   <div class="cols"><div>
@@ -228,7 +230,7 @@ function vToday() {
   </div><div>
     <section><div class="sh"><h2>Hábitos</h2>${scope(true)}</div>${habits.length ? `<div class="chips">${habits.map(h => `<button class="chip" ${act('habit', { id: h.id, d: t })} aria-pressed="${habitDone(h, t)}">${icon('check')}${esc(h.name)}</button>`).join('')}</div>`
       : all('habits').length ? '<p class="mute">Hoy no te toca ninguno.</p>' : empty('Elegí uno chiquito para arrancar.', act('habit-edit'), 'Crear un hábito')}</section>
-    ${chores.length ? `<section><div class="sh"><h2>En casa</h2>${scope(false)}</div><ul class="list">${chores.map(c => choreRow(c)).join('')}</ul></section>` : ''}
+    ${chores.length ? `<section><div class="sh"><h2>En casa</h2>${scope(false)}</div><ul class="list">${chores.map(c => choreRow(c, L.choreOn(c, t) || choreDone(c, t) ? '' : `Quedó del ${L.DOW[parseD(L.choreTurn(c, t)).getDay()]}`)).join('')}</ul></section>` : ''}
     ${filesOf(L.mondayOf(t)).length ? `<section><div class="sh"><h2>Adjuntos de la semana</h2>${scope(false)}</div><div class="files">${filesOf(L.mondayOf(t)).map(fileRow).join('')}</div></section>` : ''}
     ${soon.length ? `<section><h2>Se viene</h2><ul class="plain">${soon.slice(0, 5).map(x => `<li><button class="row" ${act('date-edit', { id: x.id })}><span>${esc(x.title)} ${scopeIcon(x.priv)}</span><b class="${x.on < t ? 'late' : ''}">${x.on < t ? 'Venció ' : ''}${relDate(x.on)}</b></button></li>`).join('')}</ul></section>` : ''}
     ${meals.length || shop ? `<section><div class="sh"><h2>Cocina</h2>${scope(false)}</div><ul class="plain">${meals.map(([n, v]) => `<li><button class="row" ${act('go', { to: 'comidas', k: n })}><span>${n}</span><b>${esc(v)}</b></button></li>`).join('')}
@@ -476,12 +478,12 @@ async function loadStatement(file) {
 }
 
 /* ---------- Casa y notas ---------- */
-const NEXT = { daily: 'Todos los días', weekly: 'Una vez por semana' };
 function vHome() {
   const t = today(), todo = all('tasks').filter(x => x.home && (!x.done || x.doneOn === t)).sort((a, b) => !!a.done - !!b.done || byWhen(a, b));
+  const first = c => Math.min(...L.choreDays(c).map(d => (d + 6) % 7));
   const group = f => {
-    const cs = all('chores').filter(c => (c.freq === 'weekly') === (f === 'weekly')).sort((a, b) => f === 'weekly' ? (a.day + 6) % 7 - (b.day + 6) % 7 : a.created - b.created);
-    return cs.length ? `<h3>${NEXT[f]} <span>${cs.filter(c => choreDone(c, t)).length} de ${cs.length}</span></h3><ul class="list">${cs.map(c => choreRow(c, f === 'weekly' ? cap(L.DOW[c.day]) : '')).join('')}</ul>` : '';
+    const cs = all('chores').filter(c => (L.choreDays(c).length === 7) === (f === 'daily')).sort((a, b) => first(a) - first(b) || a.created - b.created);
+    return cs.length ? `<h3>${f === 'daily' ? 'Todos los días' : 'Algunos días'} <span>${cs.filter(c => choreDone(c, t)).length} de ${cs.length}</span></h3><ul class="list">${cs.map(c => choreRow(c, [f === 'weekly' && L.daysText(L.choreDays(c)), c.time && 'a las ' + c.time].filter(Boolean).join(', '))).join('')}</ul>` : '';
   };
   return `${head('Casa')}<div class="cols"><div>
     <section><div class="sh"><h2>Limpieza y rutina</h2><button class="btn" ${act('chore-edit')}>Agregar</button></div>
@@ -619,12 +621,14 @@ function assign(c, id) {
   openSheet('¿Quién se encarga?', `<p>${esc(x.title)}</p><div class="pickwho">${[...ps.map(p => [p.id, p.id === S.data.me ? `Yo (${p.name})` : p.name]), ['', any]].map(([v, n]) => `<button type="button" class="btn" ${act('assign-to', { c, id, who: v })} aria-pressed="${(x.who || '') === v}">${esc(n)}${(x.who || '') === v ? icon('check') : ''}</button>`).join('')}</div>
     ${together() ? '' : `<p class="mute">Para asignarle cosas a tu pareja, primero tiene que entrar con tu invitación.</p><button type="button" class="link" ${act('invite')}>Invitar a tu pareja</button>`}`);
 }
-const editChore = (c = { freq: 'weekly', day: 6 }) => openSheet(c.id ? 'Editar rutina' : 'Nueva rutina de la casa', `
+const editChore = (c = { days: [] }) => openSheet(c.id ? 'Editar rutina' : 'Nueva rutina de la casa', `
   ${field('Qué hay que hacer', `<input name="title" value="${esc(c.title)}" maxlength="100" placeholder="Limpiar los baños">`)}
-  <div class="seg">${Object.entries(NEXT).map(([k, n]) => `<label><input type="radio" name="freq" value="${k}" ${c.freq === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-  <div class="only-week">${field('Qué día', `<select name="day">${[1, 2, 3, 4, 5, 6, 0].map(d => `<option value="${d}" ${d === (c.day ?? 6) ? 'selected' : ''}>${cap(L.DOW[d])}</option>`).join('')}</select>`)}</div>
+  <fieldset><legend>Qué días</legend><div class="days round">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" name="d" value="${d}" aria-label="${cap(L.DOW[d])}" ${(c.id ? L.choreDays(c) : c.days).includes(d) ? 'checked' : ''}><span aria-hidden="true">${L.DOW[d][0].toUpperCase()}</span></label>`).join('')}</div><button type="button" class="link" ${act('days-all')}>Todos los días</button></fieldset>
+  <label class="check"><input type="checkbox" name="alert" ${c.alert === false ? '' : 'checked'}> Mostrar como alerta en Hoy esos días</label>
+  ${field('A qué hora (opcional)', `<input type="time" name="time" value="${esc(c.time)}">`)}
   ${together() ? field('A quién le toca', `<select name="who"><option value="">A cualquiera</option>${people().map(p => `<option value="${esc(p.id)}" ${p.id === c.who ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`) : ''}`, f => {
-  put('chores', { id: c.id, title: need(f.get('title'), 'Escribí qué hay que hacer.'), freq: f.get('freq'), day: Number(f.get('day')), who: f.get('who') || '' }); commit();
+  const days = f.getAll('d').map(Number); if (!days.length) throw new Error('Elegí al menos un día.');
+  put('chores', { id: c.id, title: need(f.get('title'), 'Escribí qué hay que hacer.'), days, freq: days.length === 7 ? 'daily' : 'weekly', day: days[0], time: f.get('time') || '', alert: !!f.get('alert'), who: f.get('who') || '' }); commit();
 }, delBtn('chores', c.id, 'La rutina'));
 
 const editGoal = (g = {}) => openSheet(g.id ? 'Editar meta' : 'Nueva meta', `
@@ -737,6 +741,7 @@ const ACTIONS = {
   habit: d => { const h = find('habits', d.id); setMark(`h|${d.id}|${d.d}`, !habitDone(h, d.d)); commit(); },
   'habit-edit': d => editHabit(d.id && find('habits', d.id) || undefined),
   chore: d => { const c = find('chores', d.id); setMark(`c|${c.id}|${L.chorePeriod(c, today())}`, !choreDone(c, today())); commit(); },
+  'days-all': () => { const xs = [...sheet.querySelectorAll('[name=d]')], on = !xs.every(x => x.checked); xs.forEach(x => { x.checked = on; }); },
   'chore-edit': d => editChore(d.id && find('chores', d.id) || undefined),
   file: d => viewFile(d.id), 'file-read': d => readTimes(d.id),
   'file-del': async d => {

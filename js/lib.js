@@ -281,10 +281,19 @@ export function streak(days, isDone, today) {
 }
 
 /* ---------- casa ---------- */
-/* Una limpieza diaria se marca por día; una semanal, una vez por semana (de lunes a domingo). */
-export const chorePeriod = (c, d) => c.freq === 'weekly' ? mondayOf(d) : d;
-/* ¿Toca hoy? Las semanales aparecen desde su día hasta que se hacen o termina la semana. */
-export const choreDue = (c, d) => c.freq !== 'weekly' || d >= addDays(mondayOf(d), (c.day + 6) % 7);
+/* días elegidos (0 = domingo); las rutinas anteriores solo tenían "todos los días" o "un día por semana" */
+export const choreDays = c => c.days?.length ? c.days : c.freq === 'weekly' ? [c.day] : [0, 1, 2, 3, 4, 5, 6];
+export const choreOn = (c, d) => choreDays(c).includes(parseD(d).getDay());
+/* la vez que corresponde en la semana de lunes a domingo: la última que ya tocó o, si todavía no tocó, la primera que viene */
+export function choreTurn(c, d) {
+  const week = [...Array(7)].map((_, i) => addDays(mondayOf(d), i)).filter(x => choreOn(c, x));
+  return week.filter(x => x <= d).pop() || week[0];
+}
+/* con un solo día se marca una vez por semana; con varios, cada vez por separado */
+export const chorePeriod = (c, d) => choreDays(c).length === 1 ? mondayOf(d) : choreTurn(c, d);
+/* ¿Toca hoy? Aparece desde su día hasta que se hace, vuelve a tocar o termina la semana. */
+export const choreDue = (c, d) => choreTurn(c, d) <= d;
+export const daysText = days => days.length === 7 ? 'Todos los días' : cap([1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => days.length === 1 ? DOW[d] : DOW[d].slice(0, 3)).join(', '));
 
 /* ---------- por dónde empezar ---------- */
 export function suggest(tasks, today, skip = []) {

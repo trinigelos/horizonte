@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, guessIn, party, transferText, finecoStyle, guessCat, staleOwn, splitNames, otherEnd } from '../js/lib.js';
+import { parseCapture, parseAmount, streak, merge, addMonths, occurrence, suggest, nextDate, mondayOf, choreDue, choreOn, choreDays, daysText, chorePeriod, part, join, makeCode, cleanCode, parseInWeek, sameFood, dishIdeas, splitItems, isCold, alertOn, looksOwn, isNamed, cleanNote, guessIn, party, transferText, finecoStyle, guessCat, staleOwn, splitNames, otherEnd } from '../js/lib.js';
 
 const T = '2026-12-27'; // domingo
 const p = s => parseCapture(s, T);
@@ -137,6 +137,14 @@ test('limpiezas de la casa', () => {
   assert.equal(choreDue(w, '2026-12-23'), false); assert.equal(choreDue(w, '2026-12-24'), true); assert.equal(choreDue(w, T), true);
   assert.equal(choreDue({ freq: 'weekly', day: 0 }, '2026-12-26'), false);
   assert.equal(chorePeriod(w, T), '2026-12-21'); assert.equal(chorePeriod({ freq: 'daily' }, T), T);
+});
+test('rutinas con varios días elegidos', () => {
+  const c = { days: [1, 3, 5] }; // 21, 23 y 25 de diciembre de 2026
+  assert.ok(choreOn(c, '2026-12-23')); assert.ok(!choreOn(c, '2026-12-24')); assert.ok(choreDue(c, '2026-12-24'));
+  assert.equal(chorePeriod(c, '2026-12-22'), '2026-12-21'); assert.equal(chorePeriod(c, '2026-12-23'), '2026-12-23'); assert.equal(chorePeriod(c, T), '2026-12-25');
+  assert.equal(choreDue({ days: [3, 5] }, '2026-12-22'), false); assert.equal(chorePeriod({ days: [3, 5] }, '2026-12-22'), '2026-12-23');
+  assert.deepEqual(choreDays({ freq: 'weekly', day: 4 }), [4]); assert.equal(choreDays({ freq: 'daily' }).length, 7);
+  assert.equal(daysText([1, 3, 0]), 'Lun, mié, dom'); assert.equal(daysText([4]), 'Jueves'); assert.equal(daysText([0, 1, 2, 3, 4, 5, 6]), 'Todos los días');
 });
 test('por dónde empezar', () => {
   const ts = [{ id: 'a', date: T }, { id: 'b', star: true, date: T }, { id: 'c', date: '2026-12-26' }];
