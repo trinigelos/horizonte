@@ -33,6 +33,7 @@ const ICONS = {
   notas: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   comidas: '<path d="M7 3v7a2.5 2.5 0 0 1-5 0V3M4.5 12.500V21M17 21V3c-3 1.500-4 5-4 9h4"/>',
   fechas: '<path d="M4 11h16v9H4zM3 7.500h18V11H3zM12 7.500V20M12 7.500C9 7.500 7 6.500 7 5s3-2 5 2.500C14 3 17 3.500 17 5s-2 2.500-5 2.500"/>',
+  gym: '<path d="M4 9.500v5M7 7v10M17 7v10M20 9.500v5M7 12h10"/>',
   ajustes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   mas: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   repeat: '<path d="M4 11a7 7 0 0 1 12-4l3 3M19 5v5h-5M20 13a7 7 0 0 1-12 4l-3-3M5 19v-5h5"/>',
@@ -57,7 +58,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 16; // igual que en sw.js
+const VERSION = 17; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -119,6 +120,7 @@ const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin 
 function renderNav() {
   $('#nav').innerHTML = `<div class="brand">Horizonte</div>
     ${Object.entries(VIEWS).map(([k, n]) => `<button ${act('go', { to: k })} class="${EXTRA.includes(k) ? 'wide' : ''}" ${UI.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${n}</span>${PRIVATE.includes(k) ? scopeIcon(true) : COMMON.includes(k) ? scopeIcon(false) : ''}</button>`).join('')}
+    <button ${act('gym')} class="wide">${icon('gym')}<span>Gym</span></button>
     <button ${act('more')} class="narrow" ${EXTRA.includes(UI.view) ? 'aria-current="page"' : ''}>${icon('mas')}<span>Más</span></button>
     <button ${act('sync')} class="sync wide" data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`;
 }
@@ -719,7 +721,8 @@ async function codeSheet() {
 /* ---------- acciones ---------- */
 const ACTIONS = {
   go: d => go(d.to),
-  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}<span>${VIEWS[k]}</span>${k === 'ajustes' ? '' : scope(PRIVATE.includes(k))}</button>`).join('')}</div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
+  gym: () => { location.href = 'gym/'; }, // página aparte: se abre sin contraseña y guarda en el dispositivo
+  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}<span>${VIEWS[k]}</span>${k === 'ajustes' ? '' : scope(PRIVATE.includes(k))}</button>`).join('')}<button type="button" ${act('gym')}>${icon('gym')}<span>Gym</span></button></div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
   sync: () => {
     if (!St.hasToken()) return editToken();
     if (/token|permiso|repo\b/i.test(S.msg)) { toast(S.msg); return editToken(); }
