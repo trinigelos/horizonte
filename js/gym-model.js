@@ -67,3 +67,9 @@ export function close(cur, day) {
   return items.length ? { id: id(), date: cur.date, day: day.name, items } : null;
 }
 export const setText = s => s.s === DONE ? (s.kg != null ? `${s.r}×${fmt(s.kg)}` : String(s.r)) : '—';
+/* tiempo de pausa escrito a mano: "75" son segundos, "3" son minutos, "1:30" (o "1,30") es minuto y medio */
+export function parseTime(s) {
+  const m = String(s).trim().match(/^(\d{1,3})(?:[:.,](\d{1,2}))?$/); if (!m) return 0;
+  const a = +m[1], n = m[2] != null ? a * 60 + +m[2].padEnd(2, '0') : a <= 10 ? a * 60 : a; return n > 0 && n <= 3600 ? n : 0;
+}
+export const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

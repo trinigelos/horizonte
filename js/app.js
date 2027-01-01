@@ -1,6 +1,7 @@
 import * as L from './lib.js';
 import * as St from './store.js';
 import * as V from './voice.js';
+import { createGym } from './gym.js';
 const { S } = St;
 const { addDays, parseD, uid, cap } = L;
 
@@ -35,6 +36,8 @@ const ICONS = {
   fechas: '<path d="M4 11h16v9H4zM3 7.500h18V11H3zM12 7.500V20M12 7.500C9 7.500 7 6.500 7 5s3-2 5 2.500C14 3 17 3.500 17 5s-2 2.500-5 2.500"/>',
   gym: '<path d="M4 9.500v5M7 7v10M17 7v10M20 9.500v5M7 12h10"/>',
   ajustes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  clock: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 2M9.500 3h5"/>',
+  minus: '<path d="M5 12h14"/>', play: '<path d="M8 5v14l11-7z"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
   mas: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   repeat: '<path d="M4 11a7 7 0 0 1 12-4l3 3M19 5v5h-5M20 13a7 7 0 0 1-12 4l-3-3M5 19v-5h5"/>',
   star: '<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>',
@@ -58,7 +61,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 17; // igual que en sw.js
+const VERSION = 18; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -113,14 +116,13 @@ const datesSoon = n => all('dates').map(x => ({ ...x, on: L.occurrence(x, today(
   .filter(x => { const k = L.daysBetween(today(), x.on); return n == null || (k <= n && (k >= 0 || !x.yearly)); }).sort((a, b) => a.on.localeCompare(b.on));
 
 /* ---------- navegación ---------- */
-const VIEWS = { hoy: 'Hoy', agenda: 'Agenda', casa: 'Casa', plata: 'Plata', habitos: 'Hábitos', notas: 'Notas', comidas: 'Comidas', fechas: 'Fechas', ajustes: 'Ajustes' };
-const UI = { view: 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', fold: { in: true, out: true, own: false }, full: {}, slice: '' };
-const EXTRA = ['habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
+const VIEWS = { hoy: 'Hoy', agenda: 'Agenda', casa: 'Casa', plata: 'Plata', gym: 'Gym', habitos: 'Hábitos', notas: 'Notas', comidas: 'Comidas', fechas: 'Fechas', ajustes: 'Ajustes' };
+const UI = { view: location.hash === '#gym' ? 'gym' : 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', fold: { in: true, out: true, own: false }, full: {}, slice: '' };
+const EXTRA = ['gym', 'habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
 const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin sincronizar', local: 'Solo en este dispositivo' }[S.state]);
 function renderNav() {
   $('#nav').innerHTML = `<div class="brand">Horizonte</div>
     ${Object.entries(VIEWS).map(([k, n]) => `<button ${act('go', { to: k })} class="${EXTRA.includes(k) ? 'wide' : ''}" ${UI.view === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${n}</span>${PRIVATE.includes(k) ? scopeIcon(true) : COMMON.includes(k) ? scopeIcon(false) : ''}</button>`).join('')}
-    <button ${act('gym')} class="wide">${icon('gym')}<span>Gym</span></button>
     <button ${act('more')} class="narrow" ${EXTRA.includes(UI.view) ? 'aria-current="page"' : ''}>${icon('mas')}<span>Más</span></button>
     <button ${act('sync')} class="sync wide" data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`;
 }
@@ -132,7 +134,7 @@ function render(force) {
   pending = false;
   const fk = el?.dataset?.fk;
   renderNav();
-  view.innerHTML = { hoy: vToday, agenda: vWeek, habitos: vHabits, plata: vMoney, notas: vNotes, casa: vHome, comidas: vMeals, fechas: vDates, ajustes: vSettings }[UI.view]();
+  view.innerHTML = { hoy: vToday, agenda: vWeek, habitos: vHabits, plata: vMoney, notas: vNotes, casa: vHome, comidas: vMeals, fechas: vDates, ajustes: vSettings, gym: () => head('Gym') + Gym.view() }[UI.view]();
   view.dataset.view = UI.view;
   if (fk) document.querySelector(`[data-fk="${CSS.escape(fk)}"]`)?.focus({ preventScroll: true });
 }
@@ -161,7 +163,7 @@ function choreRow(c, info = '') {
 }
 const empty = (text, a = '', label = '') => `<div class="empty"><p>${text}</p>${a ? `<button class="btn" ${a}>${label}</button>` : ''}</div>`;
 /* de quién es cada cosa: candado para lo privado, dos personas para lo compartido */
-const PRIVATE = ['habitos', 'notas'], COMMON = ['agenda', 'casa', 'plata', 'comidas', 'fechas'];
+const PRIVATE = ['gym', 'habitos', 'notas'], COMMON = ['agenda', 'casa', 'plata', 'comidas', 'fechas'];
 const scope = priv => `<span class="scope">${icon(priv ? 'lock' : 'people')}${priv ? 'Solo vos' : 'Compartido'}</span>`;
 const scopeIcon = priv => `<span class="scope-i" title="${priv ? 'Solo vos' : 'Compartido'}">${icon(priv ? 'lock' : 'people')}<span class="sr">${priv ? 'Solo vos' : 'Compartido'}</span></span>`;
 const head = (title, extra = '') => `<header class="vh"><div class="vh-t"><h1>${title}</h1>${PRIVATE.includes(UI.view) ? scope(true) : COMMON.includes(UI.view) ? scope(false) : ''}</div>${extra}</header>`;
@@ -565,7 +567,7 @@ function vSettings() {
     ${field('Moneda', `<select data-mark="s|cur">${['€', '$', 'US$', '£'].map(c => `<option ${c === currency() ? 'selected' : ''}>${c}</option>`).join('')}</select>`)}
     ${field('Apariencia', `<select id="theme">${[['', 'Como el dispositivo'], ['light', 'Clara'], ['dark', 'Oscura']].map(([v, n]) => `<option value="${v}" ${(St.pref('theme') || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}</section>
   <section><h2>Tu pareja</h2><p>${together() ? `Comparten la casa: ${esc(people().map(p => p.name).join(' y '))}.` : 'Todavía estás en modo individual.'}</p>
-    <p class="mute">Se comparten el calendario, las alertas, las fechas, la casa, el súper, las comidas y la plata. Las notas, el diario, los hábitos y las metas son solo tuyos. Una tarea, fecha o movimiento marcado como privado tampoco se comparte.</p>
+    <p class="mute">Se comparten el calendario, las alertas, las fechas, la casa, el súper, las comidas y la plata. El gym, las notas, el diario, los hábitos y las metas son solo tuyos. Una tarea, fecha o movimiento marcado como privado tampoco se comparte.</p>
     <div class="btns"><button class="btn" ${act('invite')}>${together() ? 'Hacer otra invitación' : 'Invitar a tu pareja'}</button></div></section>
   <section><h2>Traspasos entre ustedes</h2>${field('Sus nombres como figuran en los bancos', `<input data-mark="k|@" value="${esc(mark('k|@'))}" maxlength="200" placeholder="Ana Pérez, Juan Gómez">`, 'Nombre y apellido de cada uno, separados por una coma. Los movimientos a esos nombres no cuentan como ingreso ni gasto.')}</section>
   <section><h2>Sincronización</h2><p>${St.hasToken() ? `Conectada a ${esc(r.owner)}/${esc(r.repo)}. ` : ''}${syncLabel()}.${S.msg ? ` <span class="late">${esc(S.msg)}</span>` : ''}</p>
@@ -721,8 +723,7 @@ async function codeSheet() {
 /* ---------- acciones ---------- */
 const ACTIONS = {
   go: d => go(d.to),
-  gym: () => { location.href = 'gym/'; }, // página aparte: se abre sin contraseña y guarda en el dispositivo
-  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}<span>${VIEWS[k]}</span>${k === 'ajustes' ? '' : scope(PRIVATE.includes(k))}</button>`).join('')}<button type="button" ${act('gym')}>${icon('gym')}<span>Gym</span></button></div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
+  more: () => openSheet('Más', `<div class="more">${EXTRA.map(k => `<button type="button" ${act('go', { to: k })}>${icon(k)}<span>${VIEWS[k]}</span>${k === 'ajustes' ? '' : scope(PRIVATE.includes(k))}</button>`).join('')}</div><button type="button" class="sync" ${act('sync')} data-state="${S.state}"><i></i><span>${syncLabel()}</span></button>`),
   sync: () => {
     if (!St.hasToken()) return editToken();
     if (/token|permiso|repo\b/i.test(S.msg)) { toast(S.msg); return editToken(); }
@@ -791,8 +792,8 @@ const ACTIONS = {
   copy: async () => { const t = $('#inv'); try { await navigator.clipboard.writeText(t.value); toast('Copiado.'); } catch { t.select(); toast('Copiala con Ctrl+C o manteniendo apretado.'); } },
   lock: async () => { await St.sync(); if (S.state === 'error' && !confirm('Hay cambios sin subir. Quedan guardados en este dispositivo. ¿Bloquear igual?')) return; St.lock(); },
   disconnect: async () => {
-    await St.sync();
-    const lost = !St.hasToken() || St.dirty();
+    await Promise.all([St.sync(), St.flushMedia()]);
+    const lost = !St.hasToken() || St.dirty() || St.unsent();
     if (!confirm(lost ? 'Los datos que solo están en este dispositivo se van a borrar y no se pueden recuperar. Descargá una copia antes. ¿Desconectar igual?' : '¿Desconectar este dispositivo? Tus datos siguen guardados en GitHub.')) return;
     St.disconnect();
   },
@@ -803,6 +804,8 @@ const ACTIONS = {
   }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTIONS[b.dataset.act]?.(b.dataset); });
+const Gym = createGym({ S, St, all, find, put, esc, icon, toast, openSheet, sheet, today, render });
+Object.assign(ACTIONS, Gym.actions);
 $('#view').addEventListener('submit', e => {
   e.preventDefault(); const text = new FormData(e.target).get('text');
   if (e.target.dataset.form === 'capture') capture(text);
@@ -945,12 +948,12 @@ setInterval(() => { const c = $('#clock'); if (document.hidden || !S.data || !c 
 St.on({
   render: () => render(),
   state: () => { document.querySelectorAll('.sync').forEach(b => { b.dataset.state = S.state; $('span', b).textContent = syncLabel(); }); if (UI.view === 'ajustes' && S.data) render(); },
-  lock: () => { closeSheet(); $('#toast').hidden = true; $('#view').innerHTML = ''; UI.view = 'hoy'; UI.draft = ''; boot(); }
+  lock: () => { Gym.reset(); closeSheet(); $('#toast').hidden = true; $('#view').innerHTML = ''; UI.view = 'hoy'; UI.draft = ''; boot(); }
 });
 setInterval(() => {
   if (!document.hidden && S.data) St.pull();
 }, 60000);
-document.addEventListener('visibilitychange', () => { if (!S.data) return; if (document.hidden) { if (St.dirty()) St.sync(); } else { render(); St.pull(); } });
+document.addEventListener('visibilitychange', () => { if (!S.data) return; if (document.hidden) { if (St.dirty()) St.sync(); } else { if (!sheet.open) render(); St.pull(); } });
 addEventListener('online', () => St.pull());
 addEventListener('beforeunload', e => { if (S.data && St.hasToken() && St.dirty()) { St.sync(); e.preventDefault(); } });
 /* versión nueva: se busca al volver a la app y se aplica sola, cuando no hay nada a medio escribir ni sin guardar */

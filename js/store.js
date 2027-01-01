@@ -1,6 +1,7 @@
 /* Guardado en la rama "datos" del repo, a través de la API de GitHub. Hay dos tipos de archivo, siempre cifrados (AES-GCM):
    - casa.enc.json: lo compartido. Su clave es al azar y viaja adentro de la parte privada de cada persona.
    - persona-*.enc.json: lo privado de cada uno. Su clave sale de la contraseña de esa persona (PBKDF2).
+   - medio-*.enc: fotos y videos del gym, cada uno con una clave propia que va en la parte privada.
    - adjunto-*.enc.json: imágenes y PDF compartidos, con la misma clave que la casa.
    En este dispositivo queda una copia de los dos, también cifrada. */
 import { merge, normalize, part, join, uid, makeCode, cleanCode } from './lib.js';
@@ -147,11 +148,11 @@ async function absorb(w, rem) {
 }
 
 /* ---------- guardar / sincronizar ---------- */
-export function changed() {
+export function changed(wait = 2500) {
   writeCache();
   if (!cfg.token) { setState('local'); return; }
   setState('pending');
-  clearTimeout(timer); timer = setTimeout(sync, 2500);
+  clearTimeout(timer); timer = setTimeout(sync, wait);
 }
 export function sync() {
   clearTimeout(timer);
@@ -191,6 +192,7 @@ async function fetchNews() {
 export async function pull() {
   if (!cfg.token || !S.key || syncing) return;
   try {
+    flushMedia();
     if (await fetchNews()) { await writeCache(); hooks.render(); }
     if (!S.key || syncing) return;
     if (dirty()) return sync(); setState('ok');
@@ -246,6 +248,59 @@ export async function deleteFile(id) {
     }
   } catch (e) { throw offline(e); }
   (await localFiles())?.delete(attach(id));
+}
+
+/* ---------- fotos y videos del gym ---------- */
+/* Quedan primero en este dispositivo, cifrados, y en una cola para subir: así andan aunque en el gimnasio no haya señal. */
+const medio = id => `medio-${id}.enc`, queue = () => read('cola') || [];
+const bytesOf = s => { const t = atob(s.replace(/\s/g, '')), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
+export const unsent = () => queue().filter(x => x.op === 'put').length;
+export async function saveMedia(bytes) {
+  const id = uid(), raw = crypto.getRandomValues(new Uint8Array(32)), k = b64(raw), iv = crypto.getRandomValues(new Uint8Array(12)), files = await localFiles();
+  if (!files) throw new Error('Este navegador no permite guardar archivos.');
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await importKey(k), bytes)), pack = new Uint8Array(12 + ct.length); pack.set(iv); pack.set(ct, 12);
+  try { await files.put(medio(id), new Response(pack)); } catch { throw new Error('No hay espacio en este dispositivo para guardarlo.'); }
+  write('cola', [...queue(), { id, op: 'put' }]); flushMedia();
+  return { id, k };
+}
+export async function readMedia(m) {
+  const files = await localFiles(), hit = await files?.match(medio(m.id)); let pack = hit && new Uint8Array(await hit.arrayBuffer());
+  if (!pack) {
+    if (!cfg.token) throw new Error('Este archivo no está en este dispositivo.');
+    try {
+      const r = await gh(`${repoPath()}/contents/${medio(m.id)}?ref=${BRANCH}`);
+      if (r.status === 404) throw new Error('Todavía no se terminó de subir desde el otro dispositivo.'); if (!r.ok) throw httpError(r);
+      const j = await r.json(); let c = j.encoding === 'base64' && j.content;
+      if (!c) { const b = await gh(`${repoPath()}/git/blobs/${j.sha}`); if (!b.ok) throw httpError(b); c = (await b.json()).content; }
+      pack = bytesOf(c);
+    } catch (e) { throw offline(e); }
+    files?.put(medio(m.id), new Response(pack)).catch(() => {});
+  }
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: pack.slice(0, 12) }, await importKey(m.k), pack.slice(12));
+}
+export async function removeMedia(id) { write('cola', [...queue().filter(x => x.id !== id), { id, op: 'del' }]); (await localFiles())?.delete(medio(id)); flushMedia(); }
+let flushing = null;
+export function flushMedia() {
+  if (!cfg.token || !queue().length) return Promise.resolve();
+  return flushing ??= (async () => {
+    try {
+      await ensureBranch();
+      for (let job, n = 0; cfg.token && (job = queue()[0]);) {
+        let r;
+        if (job.op === 'put') {
+          const hit = await (await localFiles())?.match(medio(job.id));
+          r = hit ? await gh(`${repoPath()}/contents/${medio(job.id)}`, { method: 'PUT', body: JSON.stringify({ message: 'Guardar archivo (cifrado)', content: b64(await hit.arrayBuffer()), branch: BRANCH }) }) : { ok: true };
+          if (r.status === 422) r = (await remoteList())[medio(job.id)] ? { ok: true } : r; // ya estaba subido
+        } else {
+          const sha = (await remoteList())[medio(job.id)];
+          r = sha ? await gh(`${repoPath()}/contents/${medio(job.id)}`, { method: 'DELETE', body: JSON.stringify({ message: 'Borrar archivo', sha, branch: BRANCH }) }) : { ok: true };
+        }
+        if (r.ok || (job.op === 'del' && r.status === 404)) { write('cola', queue().filter(x => x.id !== job.id || x.op !== job.op)); n = 0; continue; }
+        if (r.status !== 409 || ++n > 4) throw httpError(r); // 409: justo se estaba guardando otra cosa
+        await new Promise(ok => setTimeout(ok, 400 * n));
+      }
+    } catch { /* queda en la cola y se intenta de nuevo en la próxima sincronización */ } finally { flushing = null; }
+  })();
 }
 
 /* ---------- entrar ---------- */
@@ -375,7 +430,7 @@ export async function acceptInvite(code) {
 }
 export const forgetInvite = () => { inviteKey = null; };
 export function useLocal() { cfg = { local: true }; write('cfg', cfg); }
-export function disconnect() { cacheSeq++; globalThis.caches?.delete(LOCAL_FILES); ['cfg', 'cache', 'rk'].forEach(drop); cfg = {}; inviteKey = null; lock(); }
+export function disconnect() { cacheSeq++; globalThis.caches?.delete(LOCAL_FILES); ['cfg', 'cache', 'rk', 'cola', 'pref:gymday'].forEach(drop); cfg = {}; inviteKey = null; lock(); }
 export async function changePassword(old, next) {
   const byCode = S.data.rec && cleanCode(old) === cleanCode(S.data.rec.code);
   if (!byCode && (await rawKey(await deriveKey(old, S.salt))) !== (await rawKey(S.key))) throw new Error('La contraseña actual no es correcta.');

@@ -319,7 +319,7 @@ export function suggest(tasks, today, skip = []) {
 }
 
 /* ---------- datos ---------- */
-export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores', 'files', 'pantry', 'dishes', 'alerts'];
+export const COLLECTIONS = ['tasks', 'habits', 'goals', 'moves', 'notes', 'shop', 'dates', 'chores', 'files', 'pantry', 'dishes', 'alerts', 'gymdays', 'gymex', 'gymcur', 'gymlog'];
 export function normalize(d) {
   const out = d && typeof d === 'object' ? { ...d } : {};
   out.v = out.v || 1;
