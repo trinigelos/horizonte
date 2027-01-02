@@ -1,7 +1,7 @@
 /* Lógica del gym, sin pantalla: plan inicial, series y pesos */
 export const PENDING = 0, DONE = 1, SKIP = 2;
 export const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const ex = (name, block, sets, reps, o = {}) => ({ id: id(), name, block, reps: Array.isArray(reps) ? reps : Array(sets).fill(reps), vary: Array.isArray(reps), sec: false, side: false, kg: true, step: 2.5, note: '', ...o });
+const ex = (name, block, sets, reps, o = {}) => ({ id: id(), name, block, reps: Array.isArray(reps) ? reps : Array(sets).fill(reps), vary: Array.isArray(reps), sec: false, side: false, kg: true, step: 1, note: '', ...o });
 const band = { kg: false }, side = { kg: false, side: true };
 
 export const seed = () => ({
@@ -12,8 +12,8 @@ export const seed = () => ({
       ex('Remo T', 'C', 4, [12, 12, 10, 10]), ex('Escápulas con elástico', 'C', 3, 15, band)] },
     { id: id(), name: 'Día 2', note: 'Bloque A: terminá el peso muerto, con 2 minutos entre series, y después pasá a la prensa.', list: [
       ex('Peso muerto', 'A', 4, 12), ex('Prensa (peso moderado)', 'A', 4, 10),
-      ex('Polea al pecho (jalón)', 'B', 4, 12), ex('Bíceps con mancuernas', 'B', 4, 12, { step: 1 }),
-      ex('Press militar con mancuernas', 'C', 4, 12, { step: 1 }), ex('Trapecio con mancuernas', 'C', 4, 12, { step: 1 })] },
+      ex('Polea al pecho (jalón)', 'B', 4, 12), ex('Bíceps con mancuernas', 'B', 4, 12),
+      ex('Press militar con mancuernas', 'C', 4, 12), ex('Trapecio con mancuernas', 'C', 4, 12)] },
     { id: id(), name: 'Zona media', note: 'Al final del entrenamiento, dos veces por semana: una vez cada opción. Nunca antes del peso muerto.', list: [
       ex('Semiestocada con rotación', 'Opción 1: rotación y estabilidad', 3, 10, side), ex('Press Pallof, pies paralelos', 'Opción 1: rotación y estabilidad', 3, 12, side),
       ex('Diagonal hacia arriba con rotación, arrodillada', 'Opción 1: rotación y estabilidad', 3, 10, side),
@@ -46,12 +46,12 @@ export function mark(sets, i) {
 }
 /* la última vez que se hizo ese ejercicio */
 export const last = (log, exId) => { for (let i = log.length - 1; i >= 0; i--) { const it = log[i].items.find(x => x.id === exId && x.sets.some(s => s.s === DONE)); if (it) return { date: log[i].date, sets: it.sets }; } return null; };
-/* series nuevas: repeticiones del plan y pesos de la última vez */
+/* series nuevas: repeticiones del plan y los últimos pesos anotados (kgs), se haya terminado o no el entrenamiento */
 export function fresh(e, log) {
   const old = last(log, e.id)?.sets || [], sets = [];
   e.reps.forEach((r, i) => {
     sets.push({ r, kg: null, d: 0, s: PENDING }); if (!e.kg) return;
-    const v = old[i]?.kg; if (v != null) setWeight(sets, i, v);
+    const v = e.kgs?.[i] ?? old[i]?.kg; if (v != null) setWeight(sets, i, v);
   });
   return sets;
 }

@@ -61,7 +61,7 @@ const people = () => Object.entries(S.data.marks).filter(([k, m]) => k.startsWit
 const personName = id => mark('p|' + id) || '';
 const together = () => people().length > 1;
 const mine = x => !x.who || x.who === S.data.me; // de los dos o mío
-const VERSION = 18; // igual que en sw.js
+const VERSION = 19; // igual que en sw.js
 const commit = () => { St.changed(); render(true); };
 function setMark(k, v) { S.data.marks[k] = { v, t: Date.now() }; }
 function put(c, item) {
@@ -118,7 +118,7 @@ const datesSoon = n => all('dates').map(x => ({ ...x, on: L.occurrence(x, today(
 /* ---------- navegación ---------- */
 const VIEWS = { hoy: 'Hoy', agenda: 'Agenda', casa: 'Casa', plata: 'Plata', gym: 'Gym', habitos: 'Hábitos', notas: 'Notas', comidas: 'Comidas', fechas: 'Fechas', ajustes: 'Ajustes' };
 const UI = { view: location.hash === '#gym' ? 'gym' : 'hoy', week: L.mondayOf(today()), month: today().slice(0, 7), skip: [], pick: null, draft: '', payer: '', fold: { in: true, out: true, own: false }, full: {}, slice: '' };
-const EXTRA = ['gym', 'habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
+const EXTRA = ['habitos', 'notas', 'comidas', 'fechas', 'ajustes'];
 const syncLabel = () => ({ ok: 'Guardado', pending: 'Guardando…', error: 'Sin sincronizar', local: 'Solo en este dispositivo' }[S.state]);
 function renderNav() {
   $('#nav').innerHTML = `<div class="brand">Horizonte</div>
